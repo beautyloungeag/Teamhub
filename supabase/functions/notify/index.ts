@@ -4,6 +4,10 @@
 //   - neue Schulungen/Events an Zielgruppe (Studio, Skills)
 //   - Statuswechsel/Zuweisung einer Meldung an die meldende Person
 //   - Kommentar auf eine Meldung/Idee an meldende, zuständige und mitschreibende Personen (25.11.)
+//   - Zuweisung einer Meldung/Idee an die zuständige Person (07.12.)
+//   - Kommentar an News, Wissensartikel oder Termin an Verfasserin und Mitschreibende (07.12.)
+//   - Geburtstags-News am Morgen des Geburtstags (07.12., nur wer einen Geburtstag eingetragen hat)
+//   Pausierte Mitteilungen (employees.push_paused_until) werden nicht zugestellt.
 //   - neue Aufgabe von Filialleitung/Büro an die Person bzw. das ganze Studio
 //   - Aushilfe gesucht (an Eingetragene oder alle) und „du bist eingeteilt“
 //   - für Filialleitung/Büro (abschaltbar unter Einstellungen → Mitteilungen, employees.notify_prefs):
@@ -27,9 +31,9 @@ type Msg = { title: string; body: string; url: string; tag: string }
 type Lang = 'DE' | 'EN' | 'FR'
 // Rahmentexte je Sprache der Empfängerin; Inhalte (Titel, Teaser) bleiben wie erfasst.
 const L: Record<Lang, Record<string, string>> = {
-  DE: { tcFile: 'Anhang', tcFiles: '{n} Anhänge', must: 'Bitte lesen: {t}', newsFallback: 'Neue News im TeamHub', ev: 'Neu: {k} „{t}“', join: 'jetzt anmelden', ticket: 'Deine Meldung', on: 'Mitteilungen sind eingeschaltet.', todo: 'Neue Aufgabe von {n}', until: 'bis', sb: 'Aushilfe gesucht · {b}', sbOk: 'Du hilfst aus · {b}', evRem: 'Bitte antworten: {t}', evRemBody: 'Kommst du? Kurz zu- oder absagen.', tkNew: 'Neue Meldung · {b}', ideaNew: 'Neue Idee · {b}', sbYes: '{n} kann aushelfen', evSum: 'Anmeldeschluss: {t}', evSumBody: '{a} kommen · {b} nicht · {c} ohne Antwort', promoted: 'Du bist nachgerückt: {t}', promotedBody: 'Ein Platz ist frei geworden, du bist dabei.', overdue: '{b} · {t} noch offen', overdueBody: '{n} von {m} offen, fällig bis {h}', poll: 'Bitte mitmachen: {t}', pollBody: 'Kurze Umfrage, dauert eine Minute.' , todoHand: 'Aufgabe weitergegeben von {n}', rem: 'Erinnerung: {t}', cover: 'Du vertrittst heute {n}', coverBody: '{k} offene Aufgaben gehen an dich' },
-  EN: { tcFile: 'Attachment', tcFiles: '{n} attachments', must: 'Please read: {t}', newsFallback: 'New news in TeamHub', ev: 'New: {k} “{t}”', join: 'register now', ticket: 'Your report', on: 'Notifications are on.', todo: 'New task from {n}', until: 'by', sb: 'Cover needed · {b}', sbOk: 'You are covering · {b}', evRem: 'Please reply: {t}', evRemBody: 'Are you coming? Quick yes or no.', tkNew: 'New report · {b}', ideaNew: 'New idea · {b}', sbYes: '{n} can cover', evSum: 'Registration closed: {t}', evSumBody: '{a} coming · {b} not · {c} no reply', promoted: 'You moved up: {t}', promotedBody: 'A place became free, you are in.', overdue: '{b} · {t} still open', overdueBody: '{n} of {m} open, due by {h}', poll: 'Please take part: {t}', pollBody: 'Short survey, takes a minute.' , todoHand: 'Task handed over by {n}', rem: 'Reminder: {t}', cover: 'You are covering for {n} today', coverBody: '{k} open tasks now go to you' },
-  FR: { tcFile: 'Pièce jointe', tcFiles: '{n} pièces jointes', must: 'À lire : {t}', newsFallback: 'Nouvelle actualité dans TeamHub', ev: 'Nouveau : {k} « {t} »', join: 'inscris-toi', ticket: 'Ton signalement', on: 'Les notifications sont activées.', todo: 'Nouvelle tâche de {n}', until: 'avant', sb: 'Remplacement recherché · {b}', sbOk: 'Tu remplaces · {b}', evRem: 'Merci de répondre : {t}', evRemBody: 'Tu viens ? Réponds oui ou non.', tkNew: 'Nouveau signalement · {b}', ideaNew: 'Nouvelle idée · {b}', sbYes: '{n} peut remplacer', evSum: 'Inscriptions closes : {t}', evSumBody: '{a} viennent · {b} non · {c} sans réponse', promoted: 'Tu as une place : {t}', promotedBody: 'Une place s’est libérée, tu en fais partie.', overdue: '{b} · {t} pas terminé', overdueBody: '{n} sur {m} ouverts, à faire avant {h}', poll: 'Merci de participer : {t}', pollBody: 'Petit sondage, une minute.' , todoHand: 'Tâche transmise par {n}', rem: 'Rappel : {t}', cover: 'Tu remplaces {n} aujourd’hui', coverBody: '{k} tâches ouvertes te reviennent' },
+  DE: { assigned: 'Dir zugewiesen', cmt: 'Neuer Kommentar', tcFile: 'Anhang', tcFiles: '{n} Anhänge', must: 'Bitte lesen: {t}', newsFallback: 'Neue News im TeamHub', ev: 'Neu: {k} „{t}“', join: 'jetzt anmelden', ticket: 'Deine Meldung', on: 'Mitteilungen sind eingeschaltet.', todo: 'Neue Aufgabe von {n}', until: 'bis', sb: 'Aushilfe gesucht · {b}', sbOk: 'Du hilfst aus · {b}', evRem: 'Bitte antworten: {t}', evRemBody: 'Kommst du? Kurz zu- oder absagen.', tkNew: 'Neue Meldung · {b}', ideaNew: 'Neue Idee · {b}', sbYes: '{n} kann aushelfen', evSum: 'Anmeldeschluss: {t}', evSumBody: '{a} kommen · {b} nicht · {c} ohne Antwort', promoted: 'Du bist nachgerückt: {t}', promotedBody: 'Ein Platz ist frei geworden, du bist dabei.', overdue: '{b} · {t} noch offen', overdueBody: '{n} von {m} offen, fällig bis {h}', poll: 'Bitte mitmachen: {t}', pollBody: 'Kurze Umfrage, dauert eine Minute.' , todoHand: 'Aufgabe weitergegeben von {n}', rem: 'Erinnerung: {t}', cover: 'Du vertrittst heute {n}', coverBody: '{k} offene Aufgaben gehen an dich' },
+  EN: { assigned: 'Assigned to you', cmt: 'New comment', tcFile: 'Attachment', tcFiles: '{n} attachments', must: 'Please read: {t}', newsFallback: 'New news in TeamHub', ev: 'New: {k} “{t}”', join: 'register now', ticket: 'Your report', on: 'Notifications are on.', todo: 'New task from {n}', until: 'by', sb: 'Cover needed · {b}', sbOk: 'You are covering · {b}', evRem: 'Please reply: {t}', evRemBody: 'Are you coming? Quick yes or no.', tkNew: 'New report · {b}', ideaNew: 'New idea · {b}', sbYes: '{n} can cover', evSum: 'Registration closed: {t}', evSumBody: '{a} coming · {b} not · {c} no reply', promoted: 'You moved up: {t}', promotedBody: 'A place became free, you are in.', overdue: '{b} · {t} still open', overdueBody: '{n} of {m} open, due by {h}', poll: 'Please take part: {t}', pollBody: 'Short survey, takes a minute.' , todoHand: 'Task handed over by {n}', rem: 'Reminder: {t}', cover: 'You are covering for {n} today', coverBody: '{k} open tasks now go to you' },
+  FR: { assigned: 'Attribué à toi', cmt: 'Nouveau commentaire', tcFile: 'Pièce jointe', tcFiles: '{n} pièces jointes', must: 'À lire : {t}', newsFallback: 'Nouvelle actualité dans TeamHub', ev: 'Nouveau : {k} « {t} »', join: 'inscris-toi', ticket: 'Ton signalement', on: 'Les notifications sont activées.', todo: 'Nouvelle tâche de {n}', until: 'avant', sb: 'Remplacement recherché · {b}', sbOk: 'Tu remplaces · {b}', evRem: 'Merci de répondre : {t}', evRemBody: 'Tu viens ? Réponds oui ou non.', tkNew: 'Nouveau signalement · {b}', ideaNew: 'Nouvelle idée · {b}', sbYes: '{n} peut remplacer', evSum: 'Inscriptions closes : {t}', evSumBody: '{a} viennent · {b} non · {c} sans réponse', promoted: 'Tu as une place : {t}', promotedBody: 'Une place s’est libérée, tu en fais partie.', overdue: '{b} · {t} pas terminé', overdueBody: '{n} sur {m} ouverts, à faire avant {h}', poll: 'Merci de participer : {t}', pollBody: 'Petit sondage, une minute.' , todoHand: 'Tâche transmise par {n}', rem: 'Rappel : {t}', cover: 'Tu remplaces {n} aujourd’hui', coverBody: '{k} tâches ouvertes te reviennent' },
 }
 const fill = (s: string, v: Record<string, string>) => s.replace(/\{(\w+)\}/g, (_, k) => v[k] ?? '')
 const LOC: Record<Lang, string> = { DE: 'de-CH', EN: 'en-GB', FR: 'fr-CH' }
@@ -122,6 +126,28 @@ Deno.serve(async (req) => {
   let sent = 0, failed = 0, removed = 0
   const add = (r: { sent: number; failed: number; removed: number }) => { sent += r.sent; failed += r.failed; removed += r.removed }
 
+  // 0) Geburtstags-News (Renée 02.12.): ab 7 Uhr Zürich, je Person höchstens eine pro Tag (Unique-Index news_birthday_once).
+  //    Nur wer einen Geburtstag eingetragen hat. Das Profilfoto wird in den News-Ordner kopiert, damit alle es sehen.
+  const zParts = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Zurich', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23' }).formatToParts(new Date()).map((p) => [p.type, p.value]))
+  if (Number(zParts.hour) >= 7) {
+    const { data: bdays } = await admin.from('employees').select('id, first_name, photo_path').eq('active', true).eq('birthday', `2000-${zParts.month}-${zParts.day}`)
+    for (const b of bdays ?? []) {
+      // Angelegt wird beim ersten Lauf nach 7 Uhr; eine News von gestern ist also mehr als 20 Stunden alt
+      const { data: had } = await admin.from('news').select('id').eq('birthday_of', b.id).gte('publish_at', new Date(Date.now() - 20 * 3600e3).toISOString()).limit(1)
+      if (had?.length) continue
+      let image: string | null = null
+      if (b.photo_path) {
+        const { data: blob } = await admin.storage.from('profile-photos').download(b.photo_path)
+        if (blob) {
+          const ext = (b.photo_path.split('.').pop() ?? 'jpg').toLowerCase().replace(/[^a-z0-9]/g, '') || 'jpg'
+          const path = `news/${zParts.year}-${zParts.month}-${zParts.day}-geburtstag-${b.id.slice(0, 8)}.${ext}`
+          const { error } = await admin.storage.from('media').upload(path, blob, { upsert: true, contentType: blob.type || 'image/jpeg' })
+          if (!error) image = path
+        }
+      }
+      await admin.from('news').insert({ title: `Happy Birthday, ${b.first_name}!`, teaser: `Heute hat ${b.first_name} Geburtstag. Gratuliere in den Kommentaren.`, body: '', tag: 'Team', must_read: false, audience_branches: [], author_name: 'TeamHub', publish_at: now, birthday_of: b.id, image_path: image })
+    }
+  }
   // 1) News, die jetzt sichtbar sind
   const { data: news } = await admin.from('news').select('id, title, teaser, must_read, audience_branches, audience_groups, audience_skills, audience_people').is('notified_at', null).lte('publish_at', now).limit(20)
   for (const n of news ?? []) {
@@ -141,26 +167,44 @@ Deno.serve(async (req) => {
     }))
   }
   // 3) Stand der eigenen Meldung
-  const { data: tev } = await admin.from('ticket_events').select('id, ticket_id, what, tickets(title, created_by)').is('notified_at', null).neq('what', 'Erfasst').limit(50)
+  const { data: tev } = await admin.from('ticket_events').select('id, ticket_id, what, by_name, tickets(title, created_by, assignee_id)').is('notified_at', null).neq('what', 'Erfasst').limit(50)
   for (const t of tev ?? []) {
     await admin.from('ticket_events').update({ notified_at: now }).eq('id', t.id)
     const tk: any = Array.isArray(t.tickets) ? t.tickets[0] : t.tickets
     if (tk?.created_by) add(await sendByLang(admin, staff, [tk.created_by], (l) => ({ title: L[l].ticket, body: `${tk.title}: ${t.what}`, url: `/?open=ticket:${t.ticket_id}`, tag: `ticket-${t.ticket_id}` })))
+    // Zuweisung (Renée 02.12.): die zuständige Person bekommt eine eigene Mitteilung, ausser sie hat sich selbst zugewiesen
+    const by = staff.find((e) => `${e.first_name} ${e.last_name}` === t.by_name)?.id
+    if (String(t.what).startsWith('Zugewiesen an') && tk?.assignee_id && tk.assignee_id !== tk.created_by && tk.assignee_id !== by)
+      add(await sendByLang(admin, staff, [tk.assignee_id], (l) => ({ title: L[l].assigned, body: `${tk.title}${t.by_name ? ' · ' + t.by_name : ''}`, url: `/?open=ticket:${t.ticket_id}`, tag: `ticket-${t.ticket_id}` })))
   }
   await admin.from('ticket_events').update({ notified_at: now }).is('notified_at', null).eq('what', 'Erfasst')
   // Kommentar auf eine Meldung oder Idee (Büro 19.11.): an die meldende Person, die zuständige Person und alle,
   // die schon mitgeschrieben haben; nie an die Schreiberin selbst.
-  const { data: tcs } = await admin.from('ticket_comments').select('id, ticket_id, author_id, author_name, body, attachments, tickets(title, created_by, assignee)').is('notified_at', null).order('created_at').limit(50)
+  const { data: tcs } = await admin.from('ticket_comments').select('id, ticket_id, author_id, author_name, body, attachments, tickets(title, created_by, assignee_id)').is('notified_at', null).order('created_at').limit(50)
   for (const c of tcs ?? []) {
     await admin.from('ticket_comments').update({ notified_at: now }).eq('id', c.id)
     const tk: any = Array.isArray(c.tickets) ? c.tickets[0] : c.tickets
     if (!tk) continue
     const { data: thread } = await admin.from('ticket_comments').select('author_id').eq('ticket_id', c.ticket_id)
-    const assignee = staff.find((e) => tk.assignee && `${e.first_name} ${e.last_name}` === tk.assignee)?.id
+    const assignee = tk.assignee_id
     const ids = [...new Set([tk.created_by, assignee, ...(thread ?? []).map((x: any) => x.author_id)])].filter((id) => id && id !== c.author_id && staff.some((e) => e.id === id)) as string[]
     const files = Array.isArray(c.attachments) ? c.attachments.length : 0
     const first = String(c.author_name ?? '').split(' ')[0]
     add(await sendByLang(admin, staff, ids, (l) => ({ title: tk.title, body: `${first}: ${String(c.body ?? '').trim().slice(0, 140) || (files > 1 ? fill(L[l].tcFiles, { n: String(files) }) : L[l].tcFile)}`, url: `/?open=ticket:${c.ticket_id}`, tag: `ticket-${c.ticket_id}` })))
+  }
+  // Kommentar an News, Wissensartikel oder Termin (Renée 02.12.): an die Verfasserin und alle, die schon mitgeschrieben haben
+  const { data: ccs } = await admin.from('content_comments').select('id, target_kind, target_id, author_id, author_name, body').is('notified_at', null).order('created_at').limit(50)
+  for (const c of ccs ?? []) {
+    await admin.from('content_comments').update({ notified_at: now }).eq('id', c.id)
+    let owner: string | null = null, title = '', url = '/'
+    if (c.target_kind === 'news') { const { data: n } = await admin.from('news').select('title, author_id').eq('id', c.target_id).maybeSingle(); owner = n?.author_id ?? null; title = n?.title ?? ''; url = `/?open=news:${c.target_id}` }
+    else if (c.target_kind === 'wiki') { const { data: w } = await admin.from('wiki_articles').select('title, owner_id').eq('id', c.target_id).maybeSingle(); owner = w?.owner_id ?? null; title = w?.title ?? ''; url = `/?open=wiki:${c.target_id}` }
+    else { const { data: e } = await admin.from('events').select('title, created_by').eq('id', c.target_id).maybeSingle(); owner = e?.created_by ?? null; title = e?.title ?? ''; url = `/?open=events:${c.target_id}` }
+    if (!title) continue
+    const { data: thread } = await admin.from('content_comments').select('author_id').eq('target_kind', c.target_kind).eq('target_id', c.target_id)
+    const ids = [...new Set([owner, ...(thread ?? []).map((x: any) => x.author_id)])].filter((id) => id && id !== c.author_id && staff.some((e) => e.id === id)) as string[]
+    const first = String(c.author_name ?? '').split(' ')[0]
+    add(await sendByLang(admin, staff, ids, (l) => ({ title: title.slice(0, 90) || L[l].cmt, body: `${first}: ${String(c.body ?? '').trim().slice(0, 140)}`, url, tag: `cc-${c.target_kind}-${c.target_id}` })))
   }
   // Abwesend heute (Stellvertretung, 28.10.): Aufgaben einer abwesenden Person gehen auch an ihre Ersatzperson
   const zDay = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Zurich' }).format(new Date())
@@ -298,7 +342,12 @@ async function sendByLang(admin: any, staff: any[], ids: string[], make: (l: Lan
 async function send(admin: any, employeeIds: string[], msg: Msg) {
   let sent = 0, failed = 0, removed = 0
   if (!employeeIds.length) return { sent, failed, removed }
-  const { data: subs } = await admin.from('push_subscriptions').select('endpoint, p256dh, auth, employee_id').in('employee_id', employeeIds)
+  // Pause (Renée 02.12., z. B. Ferien): solange push_paused_until in der Zukunft liegt, geht nichts raus
+  const { data: paused } = await admin.from('employees').select('id').in('id', employeeIds).gt('push_paused_until', new Date().toISOString())
+  const quiet = new Set((paused ?? []).map((p: any) => p.id))
+  const targets = employeeIds.filter((id) => !quiet.has(id))
+  if (!targets.length) return { sent, failed, removed }
+  const { data: subs } = await admin.from('push_subscriptions').select('endpoint, p256dh, auth, employee_id').in('employee_id', targets)
   await Promise.all((subs ?? []).map(async (s: any) => {
     try {
       if (!allowedPushEndpoint(s.endpoint)) { failed++; return }

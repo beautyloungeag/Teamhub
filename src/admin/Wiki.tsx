@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type MutableRefObject } from 'react'
 import type { Editor } from '@tiptap/react'
-import { Search, Trash2, ChevronRight, Sparkles, Smartphone, X, GraduationCap, Image as ImageIcon, Copy } from 'lucide-react'
+import { Search, Trash2, ChevronRight, Sparkles, Smartphone, X, GraduationCap, Image as ImageIcon, Copy, Newspaper } from 'lucide-react'
+import { Compose } from './News'
 import { openBenniDraft } from '../BenniChat'
 import { useApp, type WikiBlock } from '../store'
 import { supabase } from '../lib/supabase'
@@ -481,6 +482,7 @@ function ArticleEditor({ id, category, onBack, onSaved, onDuplicated }: { id: st
   }
   // Artikel duplizieren (Büro 24.11.): Kopie als Entwurf mit eigenen Dateien, damit Vorlagen entstehen können
   const [copying, setCopying] = useState(false)
+  const [asNews, setAsNews] = useState(false)
   const duplicate = async () => {
     if (!id || copying) return
     if (dirty && !confirm('Ungespeicherte Änderungen sind in der Kopie nicht enthalten. Trotzdem duplizieren?')) return
@@ -592,12 +594,14 @@ function ArticleEditor({ id, category, onBack, onSaved, onDuplicated }: { id: st
 
   if (!doc) return <div className="max-w-[1100px]"><Back onClick={onBack}>{cap(category) || 'Wissen'}</Back><p className="text-mute">Lädt …</p></div>
   return (<div className="max-w-[1500px]">
+    {asNews && id && <Compose edit={null} seed={{ article_id: id }} onClose={() => setAsNews(false)} />}
     {/* Feste Leiste oben (27.10.): Speichern und Vorschau sind immer erreichbar, auch tief im Artikel */}
     <div className="sticky -top-8 z-30 -mx-8 -mt-8 px-8 pt-8 pb-2.5 bg-white flex items-center gap-2">
       <Back onClick={back}>{cap(category) || 'Wissen'}</Back>
       <span className="ml-auto mb-4 text-[13px] text-brass">{dirty ? 'Ungespeicherte Änderungen' : ''}</span>
       <button onClick={openPreview} className={`${btn2} mb-4 flex xl:hidden items-center gap-1.5`}><Smartphone size={15} />In der App ansehen</button>
       {id && <button onClick={() => { if (dirty && !confirm('Ungespeicherte Änderungen verwerfen?')) return; markUnsaved(guard, false); openBenniDraft(`Fass den Wissensartikel „${title}“ (id ${id}) neu: `) }} className={`${btn2} mb-4 hidden lg:flex items-center gap-1.5`}><Sparkles size={15} />Mit Jarvis neu fassen</button>}
+      {id && <button onClick={() => { if (dirty) { toast('Bitte zuerst speichern', 'error'); return } setAsNews(true) }} title="Jarvis fasst den Artikel als News zusammen, die News verweist auf den Artikel" className={`${btn2} mb-4 hidden lg:flex items-center gap-1.5`}><Newspaper size={15} />Als News</button>}
       {id && <button onClick={duplicate} disabled={copying} title="Kopie als Entwurf anlegen, zum Beispiel als Vorlage" className={`${btn2} mb-4 hidden lg:flex items-center gap-1.5 disabled:opacity-50`}><Copy size={15} />{copying ? 'Kopiert …' : 'Duplizieren'}</button>}
       <button disabled={busy || (!dirty && !!id)} onClick={save} title="Speichern (⌘S)" className={`${btn} mb-4 min-w-[120px] disabled:opacity-50`}>{busy ? 'Speichert …' : id ? (dirty ? 'Speichern' : 'Gespeichert') : 'Artikel anlegen'}</button>
     </div>

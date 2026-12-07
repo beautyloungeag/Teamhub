@@ -113,8 +113,10 @@ Deno.serve(async (req) => {
 
     if (body.action === 'branch_day' || body.action === 'team_today') {
       const b = String(body.branch ?? me.branch_id)
-      // Kundentermine aller Studios darf jede angemeldete Person ansehen (Aleksa 20.10.), Team heute bleibt bei der Leitung
-      const allowed = me.app_role === 'buero' || body.action === 'branch_day' || (me.app_role === 'filialleitung' && myBranches.includes(b))
+      // Kundentermine: Büro und Filialleitung alle Studios, Mitarbeiterinnen nur die eigenen (Renée 02.12., wie in Phorest);
+      // Studios, die sie gerade vertreten, zählen mit. Team heute bleibt bei der Leitung.
+      const covered: string[] = me.app_role === 'mitarbeiterin' ? ((await userDb.rpc('covered_branches')).data ?? []) : []
+      const allowed = me.app_role === 'buero' || (body.action === 'branch_day' && (me.app_role !== 'mitarbeiterin' || myBranches.includes(b) || covered.includes(b))) || (me.app_role === 'filialleitung' && myBranches.includes(b))
       if (!allowed) return json({ ok: false, error: 'forbidden' }, 403)
       const pbid = pb(b); if (!pbid) return json({ ok: false, error: 'no_phorest_branch' }, 400)
       const [staff, d] = await Promise.all([ph(`/branch/${pbid}/staff?size=200`), dayData(pbid, date)])
@@ -142,6 +144,12 @@ Deno.serve(async (req) => {
     if (body.action === 'staff_week') {
       // Nur Arbeitszeiten, keine Termine: darf jede Kollegin sehen (z. B. um jemanden anzurufen)
       const who = typeof body.employee_id === 'string' ? body.employee_id : me.id
+      // Mitarbeiterinnen sehen Schichten nur von Personen aus dem eigenen Studio (Renée 02.12.)
+      if (who !== me.id && me.app_role === 'mitarbeiterin') {
+        const { data: other } = await admin.from('employees').select('branch_id, extra_branch_ids, app_role').eq('id', who).maybeSingle()
+        const shared = other && [other.branch_id, ...(other.extra_branch_ids ?? [])].some((x: string) => myBranches.includes(x))
+        if (!shared) return json({ ok: true, mapped: false, days: [] })
+      }
       const { data: maps } = await admin.from('employee_phorest').select('branch_id, staff_id').eq('employee_id', who)
       if (!maps?.length) return json({ ok: true, mapped: false, days: [] })
       // Phorest liefert den Dienstplan zuverlässig nur je Tag – deshalb sieben einzelne Abfragen

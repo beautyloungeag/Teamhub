@@ -218,6 +218,7 @@ function PersonPage({ p, pos, onBack, onStep }: { p: Staff; pos: { i: number; n:
         <Section title="Kontakt">
           <DataRow label="Telefon" value={p.phone || 'keine Nummer hinterlegt'} muted={!p.phone} copy={p.phone} href={p.phone ? `tel:${p.phone.replace(/\s/g, '')}` : undefined} />
           <DataRow label="E-Mail" value={p.email} copy={p.email} href={`mailto:${p.email}`} />
+          <DataRow label="Geburtstag" value={<BirthdayEdit p={p} canEdit={me.app_role === 'buero' || (canEditProfile && p.app_role === 'mitarbeiterin')} />} />
           <DataRow label="Studio" value={[p.branch, ...(p.extra ?? []).map(b => branches.find(x => x.id === b)?.name).filter(Boolean)].join(', ')} />
           <DataRow label="Rolle" value={(me.app_role === 'buero' || (canEditProfile && p.app_role === 'mitarbeiterin')) && p.id !== me.id ? <RoleSelect p={p} /> : ROLE5[roleKey(p)] ?? p.app_role} />
         </Section>
@@ -309,6 +310,32 @@ function PersonPhoto({ p }: { p: Staff }) {
     {p.photo && <button onClick={remove} disabled={busy} className="text-[12px] text-mute hover:text-alert">Entfernen</button>}
     <input ref={input} type="file" accept="image/*" className="hidden" onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; void pick(f) }} />
   </div>
+}
+/** Geburtstag (Renée 02.12.): Tag und Monat, ohne Jahr. Das Büro (und die Filialleitung für Mitarbeiterinnen ihres Studios)
+ *  kann ihn eintragen, jede Person auch selbst in der App. Am Tag erscheint eine Geburtstags-News mit Profilfoto. */
+const MONTHS_DE = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember']
+function BirthdayEdit({ p, canEdit }: { p: Staff; canEdit: boolean }) {
+  const { reload } = useApp()
+  const cur = p.birthday ? { m: Number(p.birthday.slice(5, 7)), d: Number(p.birthday.slice(8, 10)) } : null
+  const label = cur ? `${cur.d}. ${MONTHS_DE[cur.m - 1]}` : 'nicht eingetragen'
+  const [edit, setEdit] = useState(false), [m, setM] = useState(cur?.m ?? 0), [d, setD] = useState(cur?.d ?? 0), [busy, setBusy] = useState(false)
+  if (!canEdit) return <span className={cur ? '' : 'text-mute'}>{label}</span>
+  if (!edit) return <button onClick={() => { setM(cur?.m ?? 0); setD(cur?.d ?? 0); setEdit(true) }} className={`inline-flex items-center gap-1.5 hover:text-olive-700 ${cur ? '' : 'text-mute'}`}>{label}<Pencil size={12} className="text-mute" /></button>
+  const days = m ? new Date(2000, m, 0).getDate() : 31
+  const save = async (clear = false) => {
+    setBusy(true)
+    const { error } = await supabase!.from('employees').update({ birthday: clear || !m || !d ? null : `2000-${String(m).padStart(2, '0')}-${String(Math.min(d, days)).padStart(2, '0')}`, updated_at: new Date().toISOString() }).eq('id', p.id)
+    setBusy(false)
+    if (error) { toast('Speichern hat nicht geklappt', 'error'); return }
+    toast('Geburtstag gespeichert'); setEdit(false); await reload()
+  }
+  return <span className="inline-flex flex-wrap items-center gap-2">
+    <Select compact hideLabel label="Tag" className="w-24" value={String(d || '')} onChange={v => setD(Number(v))} placeholder="Tag" options={Array.from({ length: days }, (_, i) => ({ value: String(i + 1), label: `${i + 1}.` }))} />
+    <Select compact hideLabel label="Monat" className="w-36" value={String(m || '')} onChange={v => setM(Number(v))} placeholder="Monat" options={MONTHS_DE.map((x, i) => ({ value: String(i + 1), label: x }))} />
+    <button disabled={busy || !m || !d} onClick={() => void save()} className="h-8 px-3 rounded-[8px] bg-olive-700 text-white text-[13px] disabled:opacity-40">Speichern</button>
+    {cur && <button disabled={busy} onClick={() => void save(true)} className="h-8 px-2 text-[13px] text-mute hover:text-alert">Entfernen</button>}
+    <button onClick={() => setEdit(false)} className="h-8 px-2 text-[13px] text-mute">Abbrechen</button>
+  </span>
 }
 function PersonName({ p, canEdit }: { p: Staff; canEdit: boolean }) {
   const { reload, me } = useApp()

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { Bell, ChevronRight, ImagePlus, Pencil, Trash2 } from 'lucide-react'
+import { Bell, ChevronRight, ImagePlus, Newspaper, Pencil, Trash2 } from 'lucide-react'
+import { Compose } from './News'
 import { useApp, isoDay, fmtDate, fmtTime, type Ev } from '../store'
 import { supabase } from '../lib/supabase'
 import { notifyNow } from '../lib/push'
@@ -56,6 +57,7 @@ export function EventsAdmin() {
 type Who = 'alle' | 'kommen' | 'warten' | 'nein' | 'offen'
 function EventPage({ e, onBack, onEdit }: { e: Ev; onBack: () => void; onEdit: () => void }) {
   const { staff, me, reload, branches } = useApp()
+  const [asNews, setAsNews] = useState(false)
   const stats = useStats()
   const st = stats(e)
   const can = me.app_role === 'buero' || (me.app_role === 'filialleitung' && e.createdBy === me.id)
@@ -75,12 +77,14 @@ function EventPage({ e, onBack, onEdit }: { e: Ev; onBack: () => void; onEdit: (
   const statusOf = (p: typeof people[number]) => p.kind === 'kommen' ? <Status kind="yes">Kommt</Status> : p.kind === 'warten' ? <Status kind="wait">Warteliste, Platz {p.pos}</Status> : p.kind === 'nein' ? <Status kind="no">Kommt nicht</Status> : <Status kind="none">Keine Antwort</Status>
   return (
     <div className="max-w-[1100px]">
+      {asNews && <Compose edit={null} seed={{ event_id: e.id }} onClose={() => setAsNews(false)} />}
       <Back onClick={onBack}>Schulungen & Events</Back>
       <div className="flex items-start justify-between gap-6">
         <div className="min-w-0"><p className="text-[13px] text-mute flex items-center gap-2"><span className={`w-2 h-2 rounded-full ${KIND_TONE[e.kind] ?? 'bg-sage-400'}`} />{e.kind}{past ? ' · vorbei' : ''}</p><h1 className="text-[28px] leading-tight mt-1">{e.title}</h1></div>
         <div className="flex items-center gap-2 shrink-0">
           {can && <button onClick={del} title="Löschen" className="w-10 h-10 rounded-[10px] text-mute hover:text-alert hover:bg-sage-50 flex items-center justify-center"><Trash2 size={16} /></button>}
           {can && <button onClick={onEdit} className={`${btn2} flex items-center gap-2`}><Pencil size={14} />Bearbeiten</button>}
+          {can && !past && <button onClick={() => setAsNews(true)} title="Jarvis schreibt eine Ankündigung, die News verweist auf diesen Termin" className={`${btn2} flex items-center gap-2`}><Newspaper size={14} />Als News</button>}
           {!past && st.open > 0 && <button disabled={!!busy} onClick={() => remind()} className={`${btn} flex items-center gap-2`}><Bell size={15} />{busy === 'alle' ? 'Sendet …' : `${st.open} ohne Antwort erinnern`}</button>}
         </div>
       </div>

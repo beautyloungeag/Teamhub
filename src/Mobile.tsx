@@ -22,6 +22,8 @@ import { areaLook } from './lib/area-look'
 import { slidesOf, type Slide, type SlideBody } from './lib/wiki-slides'
 import { ViewportOverlay } from './ViewportOverlay'
 import { ChatHub, ChatRoom, useChatUnread } from './Chats'
+import { ContentComments } from './ContentComments'
+import { TeamLists } from './TeamLists'
 import { assignedToEvent, eventPhoto } from './lib/event-access'
 import { celebrate } from './lib/celebrate'
 import { TimeView } from './Time'
@@ -93,7 +95,7 @@ const live = (ns: News[]) => ns.filter(n => new Date(n.publishAt).getTime() <= D
 
 /* ---------- Shell ---------- */
 function Shell({ onLogout, onSwitch }: { onLogout: () => void; onSwitch?: () => void }) {
-  const { t, read, news: allNews, loading, reload } = useApp()
+  const { t, read, news: allNews, loading, reload, wiki } = useApp()
   const news = live(allNews)
   const [tab, setTab] = useState<Tab>('home')
   const [stack, setStack] = useState<Sub[]>([])
@@ -111,6 +113,7 @@ function Shell({ onLogout, onSwitch }: { onLogout: () => void; onSwitch?: () => 
   const mustOpen = news.filter(n => n.mustRead && !read.has(n.id)).length
   // Tipp auf eine Mitteilung: ?open=news:<id> | ticket:<id> | events | tickets. Unbekannte News: erst neu laden.
   const newsRef = useRef(allNews); newsRef.current = allNews
+  const wikiRef = useRef(wiki); wikiRef.current = wiki
   const [pendingNews, setPendingNews] = useState<string | null>(null)
   useEffect(() => { if (!pendingNews) return; const n = allNews.find(x => x.id === pendingNews); if (n) { setPendingNews(null); open({ k: 'news', item: n }) } }, [allNews, pendingNews]) // eslint-disable-line react-hooks/exhaustive-deps
   const openUrl = (u: string) => {
@@ -118,7 +121,8 @@ function Shell({ onLogout, onSwitch }: { onLogout: () => void; onSwitch?: () => 
     if (o.startsWith('news:')) { const n = newsRef.current.find(x => x.id === o.slice(5)); if (n) open({ k: 'news', item: n }); else { setPendingNews(o.slice(5)); reload() } }
     else if (o.startsWith('ticket:')) { reload(); open({ k: 'ticket', id: o.slice(7) }) }
     else if (o.startsWith('chat:')) { go('ai'); open({ k: 'chat', id: o.slice(5) }) }
-    else if (o.startsWith('events')) open({ k: 'events' }); else if (o === 'tickets') open({ k: 'tickets' })
+    else if (o.startsWith('wiki:')) { const w = wikiRef.current.find(x => x.id === o.slice(5)); if (w) open({ k: 'wiki', item: w }); else go('wiki') }
+    else if (o.startsWith('events')) open({ k: 'events', focus: o.startsWith('events:') ? o.slice(7) : undefined }); else if (o === 'tickets') open({ k: 'tickets' })
     else if (o === 'todos') { tasksView = 'me'; reloadTodos(); go('tasks') }
     else if (o === 'standby') { reloadStandby(); go('home') }
     else if (o === 'tasks') { tasksView = 'studio'; go('tasks') }
@@ -142,7 +146,7 @@ function Shell({ onLogout, onSwitch }: { onLogout: () => void; onSwitch?: () => 
   let screen: ReactNode
   switch (sub?.k) {
     case 'news-list': screen = <NewsList open={open} />; break
-    case 'news': screen = <NewsDetail n={sub.item} />; break
+    case 'news': screen = <NewsDetail n={sub.item} open={open} />; break
     case 'wiki': screen = <WikiDetail a={sub.item} />; break
     case 'wiki-cat': screen = <WikiCategory k={sub.key} name={sub.name} open={open} />; break
     case 'onboarding': screen = <Onboarding open={open} />; break
@@ -260,6 +264,7 @@ function Today({ open, go }: { open: (s: Sub) => void; go: (t: Tab) => void }) {
   const runs = useWikiRuns()
   const { covering } = useApp()
   const myTodos = useTodos().filter(x => isForMe(x, me, (covering ?? []).map(c => c.id)) && !x.done_at)
+  const assigned = tickets.filter(x => x.assigneeId === me.id && x.status !== 'Erledigt')
   const doneN = tasks.filter(x => done.has(x.id)).length
   const next = tasks.find(x => !done.has(x.id))
   const must = news.filter(n => n.mustRead && !read.has(n.id))
@@ -333,6 +338,17 @@ function Today({ open, go }: { open: (s: Sub) => void; go: (t: Tab) => void }) {
           25.11. oben unter dem Begrüssungsbild. Gelesenes verschwindet von hier und bleibt in seiner Rubrik. */}
       <Label action={<button onClick={() => open({ k: 'news-list' })} className="text-[14.5px] text-sage-800">{t('Alle News')}</button>}>{t('Neu für dich')}</Label>
       <FreshStrip items={fresh} />
+
+      {/* Dir zugewiesen (Renée 02.12.): Ideen und Meldungen, für die man zuständig ist, bis sie erledigt sind */}
+      {assigned.length > 0 && <>
+        <Label>{t('Dir zugewiesen')}</Label>
+        <List>{assigned.slice(0, 4).map(x => (
+          <button key={x.id} onClick={() => open({ k: 'ticket', id: x.id })} className="w-full text-left px-4 py-3.5 flex items-center gap-3">
+            {x.kind === 'Idee' ? <Lightbulb size={18} className="text-note shrink-0" /> : <AlertTriangle size={18} className="text-duty shrink-0" />}
+            <span className="flex-1 min-w-0"><span className="block text-[17px] truncate">{x.title}</span><span className="block text-[14px] mt-0.5 text-mute">{t(x.kind)} · {t(x.status)} · {x.branch}</span></span>
+            <ChevronRight size={18} className="text-sage-400 shrink-0" />
+          </button>))}</List>
+      </>}
 
       {myTodos.length > 0 && <>
         <Label action={<button onClick={() => { tasksView = 'me'; go('tasks') }} className="text-[14.5px] text-sage-800">{t('Alle')}</button>}>{t('Für dich')}</Label>
@@ -507,8 +523,9 @@ function NewsList({ open }: { open: (s: Sub) => void }) {
     </div>
   )
 }
-function NewsDetail({ n }: { n: News }) {
-  const { read, confirm, openNews, quizzes, polls, t } = useApp()
+function NewsDetail({ n, open }: { n: News; open: (s: Sub) => void }) {
+  const { read, confirm, openNews, quizzes, polls, wiki, events, t } = useApp()
+  const article = n.articleId ? wiki.find(w => w.id === n.articleId) : undefined, event = n.eventId ? events.find(e => e.id === n.eventId) : undefined
   const quiz = quizzes.find(q => q.newsId === n.id), poll = polls.find(p => p.newsId === n.id)
   const [orig, setOrig] = useState(false)
   const v = orig && n.orig ? n.orig : n
@@ -523,22 +540,27 @@ function NewsDetail({ n }: { n: News }) {
       {n.image && <img src={n.image} alt="" className="mt-5 w-full aspect-[3/2] object-cover rounded-[16px] bg-sage-100" />}
       <div className="mt-5 space-y-4 text-[17.5px] leading-relaxed">{v.body.split('\n\n').map((p, i) => <p key={i}>{p}</p>)}</div>
       {n.wikiCategory && <p className="mt-4 text-[14.5px] text-sage-800 flex items-center gap-1"><BookOpen size={14} />{t('Auch im Wissen unter {cat} abgelegt', { cat: n.wikiCategory })}</p>}
+      {(article || event) && <div className="mt-6 flex flex-wrap gap-2">
+        {article && <button onClick={() => open({ k: 'wiki', item: article })} className="h-11 px-4 rounded-[12px] bg-white text-[15px] font-medium text-olive-800 inline-flex items-center gap-2"><BookOpen size={17} />{t('Zum Artikel')}</button>}
+        {event && <button onClick={() => open({ k: 'events', focus: event.id })} className="h-11 px-4 rounded-[12px] bg-white text-[15px] font-medium text-olive-800 inline-flex items-center gap-2"><CalendarDays size={17} />{event.kind === 'Schulung' ? t('Zur Schulung') : t('Zum Termin')}</button>}
+      </div>}
       {poll && <PollForm poll={poll} />}
       {n.mustRead && read.has(n.id) && <div className="mt-8 h-12 rounded-[10px] bg-sage-100 text-olive-800 flex items-center justify-center gap-2 font-medium"><Check size={18} />{t('Gelesen und bestätigt')}</div>}
       {n.mustRead && !read.has(n.id) && !quiz && <div className="mt-8"><Btn disabled={busy} onClick={async () => { setBusy(true); await confirm(n.id); setBusy(false) }}>{t('Gelesen und verstanden')}</Btn></div>}
       {quiz && <QuizRunner quiz={quiz} />}
+      <ContentComments kind="news" id={n.id} title={n.birthdayOf ? t('Gratulieren') : t('Kommentare')} placeholder={n.birthdayOf ? t('Glückwunsch schreiben …') : undefined} />
     </article>
   )
 }
 
 /* ---------- Aufgaben ---------- */
 // Push „neue Aufgabe für dich“ oder Tipp auf „Für dich“: Aufgaben direkt bei „Für mich“ öffnen
-let tasksView: 'me' | 'studio' | null = null
+let tasksView: 'me' | 'studio' | 'lists' | null = null
 function Tasks({ open }: { open: (s: Sub) => void }) {
   const { me, done, toggle, t, tasks, templates, wiki, covering, coverTasks } = useApp()
   const todos = useTodos()
   const openMine = todos.filter(x => isForMe(x, me, (covering ?? []).map(c => c.id)) && !x.done_at)
-  const [view, setView] = useState<'me' | 'studio'>(() => tasksView ?? (openMine.length ? 'me' : 'studio'))
+  const [view, setView] = useState<'me' | 'studio' | 'lists'>(() => tasksView ?? (openMine.length ? 'me' : 'studio'))
   useEffect(() => { tasksView = null }, [])
   const [photoFor, setPhotoFor] = useState<string | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
@@ -570,12 +592,12 @@ function Tasks({ open }: { open: (s: Sub) => void }) {
   return (
     <div className="pb-10"><Title sub={t('Studio {name} · heute', { name: me.branch })}>{t('Aufgaben')}</Title>
       <div className="px-5">
-        <div className="grid grid-cols-2 gap-1 p-1 rounded-[14px] bg-white">
-          {([['me', t('Für mich'), openMine.length ? String(openMine.length) : ''], ['studio', t('Studio-Checklisten'), total ? `${n}/${total}` : '']] as const).map(([k, l, c]) => (
+        <div className="grid grid-cols-3 gap-1 p-1 rounded-[14px] bg-white">
+          {([['me', t('Für mich'), openMine.length ? String(openMine.length) : ''], ['studio', t('Checklisten'), total ? `${n}/${total}` : ''], ['lists', t('Team-Listen'), '']] as const).map(([k, l, c]) => (
             <button key={k} onClick={() => setView(k)} className={`h-10 rounded-[10px] text-[15.5px] flex items-center justify-center gap-1.5 transition ${view === k ? 'bg-olive-700 text-white' : 'text-ink/70'}`}>{l}{c && <span className={`text-[13px] tabular-nums ${view === k ? 'text-white/75' : 'text-mute'}`}>{c}</span>}</button>))}
         </div>
-        <p className="mt-3 mb-5 px-1 text-[14.5px] text-mute leading-relaxed">{view === 'me' ? t('Einzelne Aufgaben mit Frist: von deiner Filialleitung oder dem Büro, und deine eigenen To-dos.') : t('Feste Abläufe deines Studios, jeden Tag neu. Wer etwas erledigt, hakt es für alle ab, mit Name und Uhrzeit.')}</p>
-        {view === 'me' ? <MyTodos /> : <>
+        <p className="mt-3 mb-5 px-1 text-[14.5px] text-mute leading-relaxed">{view === 'me' ? t('Einzelne Aufgaben mit Frist: von deiner Filialleitung oder dem Büro, und deine eigenen To-dos.') : view === 'lists' ? t('Gemeinsame Listen deines Studios, z. B. für Bestellungen. Jeder Eintrag zeigt, wer ihn wann geschrieben und erledigt hat.') : t('Feste Abläufe deines Studios, jeden Tag neu. Wer etwas erledigt, hakt es für alle ab, mit Name und Uhrzeit.')}</p>
+        {view === 'me' ? <MyTodos /> : view === 'lists' ? <TeamLists /> : <>
         {total === 0 ? <Card className="p-4 text-[15.5px] text-mute">{t('Für dein Studio sind heute keine Aufgaben hinterlegt.')}</Card> : (
           <Card className="p-4">
             <div className="flex items-baseline justify-between"><p className="font-display text-[26px] leading-none">{n} <span className="text-mute text-[17.5px]">/ {total}</span></p><p className="text-[14.5px] text-mute">{n === total ? t('Alles erledigt') : t('{n} offen', { n: total - n })}</p></div>
@@ -1110,6 +1132,8 @@ function WikiDetail({ a, preview }: { a: WikiArticle; preview?: WikiPreviewData 
             <p className="mt-0.5 text-[14.5px] text-mute">{t('Bestätige, dass du den Artikel gelesen hast. Das zählt für deinen Fortschritt.')}</p>
             <button disabled={busy || !armed} onClick={confirmRead} className="mt-3 w-full h-12 px-3 rounded-[14px] bg-done text-white text-[15.5px] font-semibold flex items-center justify-center gap-1.5 disabled:opacity-50 transition-opacity"><Check size={17} />{t('Gelesen & bestätigen')}</button>
           </div>)}
+        {/* Fragen und Kommentare zum Artikel (Renée 02.12.), nur am Ende und nicht in der Vorschau */}
+        {!next && !preview && !a.fromNews && <ContentComments kind="wiki" id={a.id} title={t('Fragen und Kommentare')} placeholder={t('Frage oder Kommentar zum Artikel …')} />}
       </div>
       {play && <ViewportOverlay label={t('Video')} onClose={() => setPlay(null)} className="bg-black flex items-center justify-center">
         {play.src ? <video src={urls[play.src] ?? (/^https?:/.test(play.src) ? play.src : undefined)} controls autoPlay playsInline className="max-w-full max-h-full" />
@@ -1206,12 +1230,16 @@ function MenuView({ open, onLogout, onSwitch }: { open: (s: Sub) => void; onLogo
 }
 
 function Team({ open }: { open: (s: Sub) => void }) {
-  const { staff, branches, t } = useApp()
+  const { staff, branches, me, t } = useApp()
   const [q, setQ] = useState(''), [b, setB] = useState('Alle')
-  const list = useMemo(() => staff.filter(s => s.active && (b === 'Alle' || s.branch === b) && `${s.first} ${s.last} ${s.role} ${s.skills.join(' ')}`.toLowerCase().includes(q.toLowerCase())), [q, b, staff])
+  // Mitarbeiterinnen sehen nur das eigene Studio und das Büro (Renée 02.12., wie die Rechte in Phorest)
+  const mine = [me.branch_id, ...(me.extra ?? [])], staffOnly = me.app_role === 'mitarbeiterin'
+  const visible = (x: Staff) => !staffOnly || x.id === me.id || x.branch_id === 'buero' || mine.includes(x.branch_id) || (x.extra ?? []).some(e => mine.includes(e))
+  const shownBranches = branches.filter(x => !staffOnly || mine.includes(x.id) || x.id === 'buero')
+  const list = useMemo(() => staff.filter(s => s.active && visible(s) && (b === 'Alle' || s.branch === b) && `${s.first} ${s.last} ${s.role} ${s.skills.join(' ')}`.toLowerCase().includes(q.toLowerCase())), [q, b, staff]) // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className="pb-10"><Title>{t('Team')}</Title>
-      <div className="px-5 space-y-3"><SearchBox value={q} onChange={setQ} placeholder={t('Name oder Skill, z. B. Pediküre')} /><Chips items={['Alle', ...branches.map(x => x.name)]} value={b} onChange={setB} label={x => x === 'Alle' ? t('Alle') : x} />
+      <div className="px-5 space-y-3"><SearchBox value={q} onChange={setQ} placeholder={t('Name oder Skill, z. B. Pediküre')} /><Chips items={['Alle', ...shownBranches.map(x => x.name)]} value={b} onChange={setB} label={x => x === 'Alle' ? t('Alle') : x} />
         <p className="text-[13px] text-mute pt-1">{t('{n} Personen', { n: list.length })}</p>
         <List>{list.map(s => <Row key={s.id} icon={<Avatar s={s} photo={s.photo} size="w-9 h-9" />} title={`${s.first} ${s.last}`} sub={`${s.role} · ${s.branch}${s.skills.length ? ' · ' + s.skills.slice(0, 3).join(', ') : ''}`} onClick={() => open({ k: 'profile', item: s })} />)}</List>
       </div>
@@ -1427,6 +1455,37 @@ function Profile({ s, open }: { s: Staff; open: (x: Sub) => void }) {
     </div>
   )
 }
+// Geburtstag (Renée 02.12.): nur Tag und Monat. Am Morgen erscheint dann eine Geburtstags-News mit Profilfoto, unter der
+// das Team gratulieren kann. Freiwillig: ohne Eintrag gibt es keine News.
+const MONTHS = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember']
+function BirthdayField() {
+  const { me, staff, reload, t } = useApp()
+  const saved = staff.find(x => x.id === me.id)?.birthday ?? null
+  const [m, setM] = useState(saved ? Number(saved.slice(5, 7)) : 0), [d, setD] = useState(saved ? Number(saved.slice(8, 10)) : 0), [busy, setBusy] = useState(false)
+  useEffect(() => { setM(saved ? Number(saved.slice(5, 7)) : 0); setD(saved ? Number(saved.slice(8, 10)) : 0) }, [saved])
+  const days = m ? new Date(2000, m, 0).getDate() : 31
+  const dirty = (saved ? `${Number(saved.slice(5, 7))}-${Number(saved.slice(8, 10))}` : '0-0') !== `${m}-${d}`
+  const save = async (clear = false) => {
+    setBusy(true)
+    const { error } = await supabase!.rpc('update_my_birthday', clear ? { p_month: null, p_day: null } : { p_month: m, p_day: Math.min(d, days) })
+    setBusy(false)
+    if (error) toast(t('Das hat nicht geklappt'), 'error'); else { toast(t('Gespeichert')); reload() }
+  }
+  return <>
+    <Label>{t('Geburtstag')}</Label>
+    <Card className="p-4">
+      <div className="flex gap-2">
+        <select value={d} onChange={e => setD(Number(e.target.value))} aria-label={t('Tag')} className="h-11 flex-1 min-w-0 rounded-[10px] bg-sage-50 px-2 text-[16px]"><option value={0}>{t('Tag')}</option>{Array.from({ length: days }, (_, i) => <option key={i + 1} value={i + 1}>{i + 1}.</option>)}</select>
+        <select value={m} onChange={e => setM(Number(e.target.value))} aria-label={t('Monat')} className="h-11 flex-[2] min-w-0 rounded-[10px] bg-sage-50 px-2 text-[16px]"><option value={0}>{t('Monat')}</option>{MONTHS.map((x, i) => <option key={x} value={i + 1}>{t(x)}</option>)}</select>
+      </div>
+      {(dirty || saved) && <div className="mt-3 flex justify-end gap-2">
+        {saved && !dirty && <button disabled={busy} onClick={() => void save(true)} className="h-10 px-3 text-[15px] text-mute">{t('Entfernen')}</button>}
+        {dirty && m > 0 && d > 0 && <button disabled={busy} onClick={() => void save()} className="h-10 px-4 rounded-[12px] bg-olive-700 text-white text-[15.5px] font-medium disabled:opacity-60">{t('Speichern')}</button>}
+      </div>}
+    </Card>
+    <p className="mt-2 text-[13px] text-mute">{t('Ohne Jahr. An deinem Geburtstag erscheint eine News mit deinem Profilfoto, unter der das Team gratulieren kann.')}</p>
+  </>
+}
 function MyProfile() {
   const { me, staff, skills, photo, setPhotoFile, lang, setLang, t, reload } = useApp()
   const { signOut } = useAuth()
@@ -1447,6 +1506,7 @@ function MyProfile() {
         {about.trim() !== (saved ?? '').trim() && <div className="mt-2 flex justify-end"><button disabled={savingAbout} onClick={saveAbout} className="h-10 px-4 rounded-[12px] bg-olive-700 text-white text-[15.5px] font-medium disabled:opacity-60">{t('Speichern')}</button></div>}
       </Card>
       <p className="mt-2 text-[13px] text-mute">{t('Sichtbar für alle im Team auf deinem Profil.')}</p>
+      <BirthdayField />
       <Label>{t('Meine Skills')}</Label>
       {skills.length ? <div className="flex flex-wrap gap-2">{skills.map(k => <span key={k} className="px-3 h-8 rounded-full bg-white text-[14.5px] flex items-center">{k}</span>)}</div>
         : <p className="text-[15.5px] text-mute">{t('Noch keine Skills hinterlegt.')}</p>}
@@ -1551,6 +1611,38 @@ function Tickets({ open, learning }: { open: (s: Sub) => void; learning?: boolea
     </div>
   )
 }
+// Zuweisen und Stand ändern in der App (Renée 02.12.: «die Ideenzuteilung sollte fürs Büro auch über die App gehen»).
+// Büro alles, Filialleitung im eigenen Studio (ohne Anliegen), die zuständige Person nur den Stand. Rechte prüft die Datenbank.
+const STATI: Ticket['status'][] = ['Neu', 'Zugewiesen', 'In Arbeit', 'Erledigt']
+function TicketManage({ x }: { x: Ticket }) {
+  const { me, staff, assign, setStatus, t } = useApp()
+  const [pick, setPick] = useState(false), [q, setQ] = useState(''), [busy, setBusy] = useState(false)
+  const mine = [me.branch_id, ...(me.extra ?? [])]
+  const lead = me.app_role === 'buero' || (me.app_role === 'filialleitung' && x.kind !== 'Anliegen' && (mine.includes(x.branchId) || x.allStudios))
+  const own = x.assigneeId === me.id
+  if (!lead && !own) return null
+  const people = staff.filter(p => p.active && (x.kind === 'Anliegen' ? p.app_role === 'buero' : true))
+    .sort((a, b) => Number(b.app_role !== 'mitarbeiterin') - Number(a.app_role !== 'mitarbeiterin') || a.first.localeCompare(b.first))
+  const names = [...(x.kind === 'Anliegen' ? [] : ['Facility']), ...people.map(p => `${p.first} ${p.last}`)].filter(n => !q.trim() || fuzzyIncludes(n, q))
+  const run = async (f: () => Promise<void>) => { setBusy(true); try { await f(); toast(t('Gespeichert')) } catch { toast(t('Das hat nicht geklappt'), 'error') } finally { setBusy(false) } }
+  return <div className="mt-5 rounded-[16px] bg-white p-4">
+    {lead && <>
+      <p className="text-[13px] font-semibold uppercase tracking-[.05em] text-mute">{t('Zuständig')}</p>
+      <button disabled={busy} onClick={() => setPick(!pick)} className="mt-1.5 w-full h-11 px-3 rounded-[10px] bg-sage-50 text-left text-[16px] flex items-center justify-between gap-2">
+        <span className={x.assignee ? '' : 'text-mute'}>{x.assignee ?? t('Noch niemand')}</span><ChevronDown size={17} className="text-mute shrink-0" /></button>
+      {pick && <div className="mt-2">
+        <SearchBox value={q} onChange={setQ} placeholder={t('Name suchen')} />
+        <div className="mt-2 max-h-64 overflow-y-auto rounded-[10px] border border-line divide-y divide-line">
+          {x.assignee && <button onClick={() => { setPick(false); void run(() => assign(x.id, '')) }} className="w-full text-left px-3 py-2.5 text-[15.5px] text-mute">{t('Zuweisung entfernen')}</button>}
+          {names.map(n => <button key={n} onClick={() => { setPick(false); setQ(''); void run(() => assign(x.id, n)) }} className={`w-full text-left px-3 py-2.5 text-[15.5px] flex items-center justify-between ${n === x.assignee ? 'text-olive-800 font-medium' : ''}`}>{n}{n === x.assignee && <Check size={16} />}</button>)}
+        </div>
+      </div>}
+    </>}
+    <p className={`${lead ? 'mt-4' : ''} text-[13px] font-semibold uppercase tracking-[.05em] text-mute`}>{t('Stand')}</p>
+    <div className="mt-1.5 flex flex-wrap gap-2">{STATI.filter(st => lead || st === 'In Arbeit' || st === 'Erledigt' || st === x.status).map(st =>
+      <button key={st} disabled={busy || st === x.status} onClick={() => void run(() => setStatus(x.id, st))} className={`h-10 px-3.5 rounded-full text-[15px] ${st === x.status ? 'bg-olive-700 text-white' : 'bg-sage-50 text-ink'}`}>{t(st)}</button>)}</div>
+  </div>
+}
 function TicketDetail({ id }: { id: string }) {
   const { tickets, toggleVote, t } = useApp()
   const x = tickets.find(y => y.id === id)
@@ -1562,6 +1654,7 @@ function TicketDetail({ id }: { id: string }) {
       {x.body && <p className="mt-2 text-[17px] whitespace-pre-wrap">{x.body}</p>}
       <p className="mt-2 text-[14.5px] text-mute flex items-center gap-2"><Status s={x.status} />{x.assignee && <span>· {x.assignee}</span>}<span>· {x.who}, {x.when}</span></p>
       {x.photo && <div className="mt-4"><Media tk={x} /></div>}
+      <TicketManage x={x} />
       {x.kind !== 'Anliegen' && <button onClick={() => toggleVote(x.id)} className={`mt-4 h-10 px-4 rounded-[10px] text-[15.5px] flex items-center gap-2 transition ${x.voted ? 'bg-olive-700 text-white' : 'bg-white'}`}><ArrowBigUp size={17} strokeWidth={1.8} />{x.voted ? t('Upvoted') : t('Upvote')} · {x.votes}</button>}
       {x.kind === 'Anliegen' && <p className="mt-4 text-[13px] text-mute">{t('Nur du und das Büro sehen dieses Anliegen, Kommentare und Anhänge. Keine Weiterleitung an Facility.')}</p>}
       <Label>{t('Verlauf')}</Label>
@@ -1671,9 +1764,12 @@ function PushNudge() {
   </div>
 }
 function PushToggle() {
-  const { me, t } = useApp()
+  const { me, staff, reload, t } = useApp()
   const [st, refresh] = usePush()
-  const [busy, setBusy] = useState(false), [msg, setMsg] = useState('')
+  const [busy, setBusy] = useState(false), [msg, setMsg] = useState(''), [pick, setPick] = useState(false), [until, setUntil] = useState(addDays(7))
+  // Pause (Renée 02.12.: «wenn jemand in die Ferien geht»): Abo bleibt, der Server schickt bis zum Datum nichts
+  const pausedUntil = staff.find(x => x.id === me.id)?.pushPausedUntil ?? null
+  const paused = !!pausedUntil && new Date(pausedUntil) > new Date()
   const info: Record<PushState, string> = {
     on: t('Eingeschaltet auf diesem Gerät. Neue Chatnachrichten, News, Aufgaben und Schulungen können dich jetzt erreichen.'),
     off: t('Erlaube Mitteilungen, damit neue Nachrichten auch bei geschlossener App auf deinem Handy erscheinen.'),
@@ -1688,16 +1784,42 @@ function PushToggle() {
     catch { setMsg(t('Mitteilungen konnten nicht eingerichtet werden. Lade die App neu und versuche es noch einmal.')); await refresh() }
     finally { setBusy(false) }
   }
+  const disable = async () => {
+    setBusy(true); setMsg('')
+    try { await disablePush(); toast(t('Mitteilungen ausgeschaltet')) } catch { setMsg(t('Die Abmeldung konnte nicht vollständig bestätigt werden. Bitte erneut prüfen.')) } finally { await refresh(); setBusy(false) }
+  }
+  const setPause = async (day: string | null) => {
+    if (!supabase) return
+    setBusy(true); setMsg('')
+    // Bis zum Ende des gewählten Tages (Zürich), höchstens 120 Tage (prüft die Datenbank)
+    const { error } = await supabase.rpc('update_my_push_pause', { p_until: day ? new Date(`${day}T23:59:00`).toISOString() : null })
+    setBusy(false); setPick(false)
+    if (error) { setMsg(t('Das hat nicht geklappt. Bitte erneut versuchen.')); return }
+    toast(day ? t('Mitteilungen pausiert bis {date}', { date: new Date(`${day}T12:00:00`).toLocaleDateString(locale(), { day: 'numeric', month: 'long' }) }) : t('Mitteilungen wieder aktiv'))
+    void reload()
+  }
+  const on = st === 'on'
   return <Card className="p-4">
-    <p className="text-[15.5px] leading-relaxed">{st ? info[st] : t('Wird geprüft …')}</p>
-    <div className="mt-3 flex flex-wrap gap-2">
-      {st === 'off' && <button disabled={busy} onClick={enable} className="h-11 px-4 rounded-full bg-olive-700 text-white text-[15.5px] disabled:opacity-60">{busy ? t('Wird eingerichtet …') : t('Mitteilungen erlauben')}</button>}
-      {st === 'error' && <button disabled={busy} onClick={() => refresh()} className="h-11 px-4 rounded-full bg-olive-700 text-white text-[15.5px]">{t('Erneut prüfen')}</button>}
-      {st === 'on' && <>
-        <button disabled={busy} onClick={async () => { setBusy(true); try { setMsg(await testPush() ? t('Probe versendet. Prüfe, ob die Mitteilung auf deinem Handy erscheint.') : t('Die Probe konnte nicht versendet werden. Bitte erneut versuchen.')) } catch { setMsg(t('Die Probe konnte nicht versendet werden. Bitte erneut versuchen.')) } finally { setBusy(false) } }} className="h-11 px-4 rounded-full bg-olive-700 text-white text-[15.5px] disabled:opacity-60">{t('Probe-Mitteilung senden')}</button>
-        <button disabled={busy} onClick={async () => { setBusy(true); try { await disablePush(); toast(t('Mitteilungen ausgeschaltet')) } catch { setMsg(t('Die Abmeldung konnte nicht vollständig bestätigt werden. Bitte erneut prüfen.')) } finally { await refresh(); setBusy(false) } }} className="h-11 px-4 rounded-full text-[15.5px] text-mute">{t('Ausschalten')}</button>
-      </>}
-    </div>
+    {(on || st === 'off') && <button role="switch" aria-checked={on} disabled={busy} onClick={() => void (on ? disable() : enable())} className="w-full flex items-center justify-between gap-3 text-left">
+      <span><span className="block text-[16.5px] font-medium">{t('Mitteilungen auf diesem Gerät')}</span><span className="block text-[14px] text-mute">{busy ? t('Einen Moment …') : on ? (paused ? t('Pausiert') : t('Eingeschaltet')) : t('Ausgeschaltet')}</span></span>
+      <span className={`relative w-[52px] h-[32px] rounded-full shrink-0 transition-colors ${on ? 'bg-olive-700' : 'bg-sage-200'}`}><span className={`absolute top-[3px] w-[26px] h-[26px] rounded-full bg-white shadow transition-all ${on ? 'left-[23px]' : 'left-[3px]'}`} /></span>
+    </button>}
+    <p className={`${on || st === 'off' ? 'mt-3' : ''} text-[15px] leading-relaxed text-mute`}>{st ? (on && paused ? t('Pausiert bis {date}. Danach kommen Mitteilungen wieder wie gewohnt.', { date: new Date(pausedUntil!).toLocaleDateString(locale(), { weekday: 'short', day: 'numeric', month: 'long' }) }) : info[st]) : t('Wird geprüft …')}</p>
+    {on && <div className="mt-3 flex flex-wrap gap-2">
+      {paused ? <button disabled={busy} onClick={() => void setPause(null)} className="h-11 px-4 rounded-full bg-olive-700 text-white text-[15.5px] disabled:opacity-60">{t('Pause beenden')}</button>
+        : !pick ? <button disabled={busy} onClick={() => setPick(true)} className="h-11 px-4 rounded-full bg-sage-100 text-olive-800 text-[15.5px] disabled:opacity-60">{t('Pausieren, z. B. für die Ferien')}</button>
+        : <div className="w-full rounded-[14px] bg-sage-50 p-3">
+            <p className="text-[14.5px] font-medium">{t('Keine Mitteilungen bis und mit')}</p>
+            <div className="mt-2 flex flex-wrap gap-2">
+              {[[addDays(1), t('Morgen')], [addDays(7), t('1 Woche')], [addDays(14), t('2 Wochen')]].map(([d, l]) => <button key={d} disabled={busy} onClick={() => void setPause(d)} className="h-10 px-3.5 rounded-full bg-white text-[15px]">{l}</button>)}
+            </div>
+            <div className="mt-2 flex items-center gap-2"><input type="date" value={until} min={addDays(1)} max={addDays(120)} onChange={e => setUntil(e.target.value)} aria-label={t('Datum')} className="h-10 px-3 rounded-[10px] bg-white text-[16px]" />
+              <button disabled={busy || !until} onClick={() => void setPause(until)} className="h-10 px-3.5 rounded-full bg-olive-700 text-white text-[15px]">{t('Pausieren')}</button>
+              <button onClick={() => setPick(false)} className="h-10 px-2 text-[15px] text-mute">{t('Abbrechen')}</button></div>
+          </div>}
+      <button disabled={busy} onClick={async () => { setBusy(true); try { setMsg(await testPush() ? t('Probe versendet. Prüfe, ob die Mitteilung auf deinem Handy erscheint.') : t('Die Probe konnte nicht versendet werden. Bitte erneut versuchen.')) } catch { setMsg(t('Die Probe konnte nicht versendet werden. Bitte erneut versuchen.')) } finally { setBusy(false) } }} className="h-11 px-4 rounded-full bg-olive-700 text-white text-[15.5px] disabled:opacity-60">{t('Probe-Mitteilung senden')}</button>
+    </div>}
+    {st === 'error' && <div className="mt-3"><button disabled={busy} onClick={() => refresh()} className="h-11 px-4 rounded-full bg-olive-700 text-white text-[15.5px]">{t('Erneut prüfen')}</button></div>}
     {msg && <p role="status" className="mt-3 text-[14.5px] text-mute leading-relaxed">{msg}</p>}
   </Card>
 }

@@ -52,6 +52,7 @@ export function Overview({ go, can }: { go: Go; can: (v: string) => boolean }) {
 
   /* Meldungen */
   const tks = tickets.filter(t => t.kind === 'Meldung' && ids.includes(t.branchId))
+  const mineAssigned = tickets.filter(t => t.assigneeId === me.id && t.status !== 'Erledigt')
   const tNew = tks.filter(t => t.status === 'Neu').length, tWork = tks.filter(t => t.status === 'Zugewiesen' || t.status === 'In Arbeit').length, tDone = tks.filter(t => t.status === 'Erledigt').length
 
   /* Phorest: Termine je Tag, alle Studios im Blick zusammengezählt */
@@ -112,6 +113,11 @@ export function Overview({ go, can }: { go: Go; can: (v: string) => boolean }) {
           figure={perf ? (span === '7' ? sumA : perf.reduce((s, p) => s + (p.series?.slice(-7).reduce((a, d) => a + d.treatments, 0) ?? 0), 0)).toLocaleString('de-CH') : '…'}
           meta={span === '7' && change !== null ? `${change > 0 ? '+' : ''}${change} % zur Vorwoche` : 'aus Phorest'} />
       </div>
+
+        {/* Mir zugewiesen (Renée 02.12.): Ideen und Meldungen, für die ich zuständig bin, bis sie erledigt sind */}
+        {mineAssigned.length > 0 && <div className="mt-10"><Section title="Mir zugewiesen" count={mineAssigned.length} action={can('tickets') ? <button onClick={() => go('tickets')} className="text-[13px] text-olive-700">Meldungen & Ideen</button> : undefined}>
+          <ul className="divide-y divide-line">{mineAssigned.slice(0, 6).map(t => <li key={t.id}><button onClick={can('tickets') ? () => go('tickets') : undefined} className="w-full py-2.5 flex items-center justify-between gap-3 text-[14px] text-left"><span className="min-w-0"><span className="block truncate">{t.title}</span><span className="block text-[12.5px] text-mute">{t.kind} · {t.branch} · von {t.who}</span></span><Status kind={t.status === 'Neu' || t.status === 'Zugewiesen' ? 'open' : 'wait'}>{t.status}</Status></button></li>)}</ul>
+        </Section></div>}
 
       <div className="grid grid-cols-1 min-[900px]:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] gap-10 min-[900px]:gap-12 mt-10">
         <Section title="Termine je Tag" action={<Seg value={span} onChange={setSpan} items={[['7', '7 Tage'], ['28', '28 Tage']]} />}>

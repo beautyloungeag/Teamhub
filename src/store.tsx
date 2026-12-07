@@ -11,14 +11,14 @@ import { displayableImage } from './lib/files'
 export type { Lang }
 
 /* ---------- Typen ---------- */
-export type Staff = { id: string; first: string; last: string; branch: string; branch_id: string; role: string; skills: string[]; photo: string | null; app_role: string; active: boolean; email: string; phone?: string | null; appInstalled?: boolean; pushEnabled?: boolean; extra?: string[]; about?: string | null; kind?: 'lehrling' | 'praktikantin' | null; deputyId?: string | null }
+export type Staff = { id: string; first: string; last: string; branch: string; branch_id: string; role: string; skills: string[]; photo: string | null; app_role: string; active: boolean; email: string; phone?: string | null; appInstalled?: boolean; pushEnabled?: boolean; extra?: string[]; about?: string | null; kind?: 'lehrling' | 'praktikantin' | null; deputyId?: string | null; birthday?: string | null; pushPausedUntil?: string | null }
 // Abwesenheit (Stellvertretung, 28.10.): in dieser Zeit gehen Aufgaben an die Ersatzperson
 export type Absence = { id: string; employeeId: string; from: string; until: string; note: string }
-export type News = { id: string; title: string; teaser: string; body: string; author: string; authorId: string | null; date: string; tag: string; mustRead: boolean; audience: string; audienceBranches: string[]; audienceGroups: string[]; audienceSkills: string[]; audiencePeople: string[]; publishAt: string; wikiCategory: string | null; image: string | null; orig: { title: string; teaser: string; body: string } | null }
+export type News = { id: string; title: string; teaser: string; body: string; author: string; authorId: string | null; date: string; tag: string; mustRead: boolean; audience: string; audienceBranches: string[]; audienceGroups: string[]; audienceSkills: string[]; audiencePeople: string[]; publishAt: string; wikiCategory: string | null; image: string | null; imagePath?: string | null; articleId?: string | null; eventId?: string | null; birthdayOf?: string | null; orig: { title: string; teaser: string; body: string } | null }
 export type TaskItem = { id: string; title: string; time: string; group: string; prio: boolean; proof: boolean; articleId: string | null; linkUrl: string | null }
 export type Template = { id: string; name: string; repeat: Repeat; weekday: number | null; weekdays: number[] | null; monthday: number | null; everyDays: number | null; startDay: string | null; branchIds: string[]; items: TaskItem[]; active: boolean; proposed: boolean; sample: boolean }
 export type Done = { by: string; byId: string | null; at: string; photo: string | null }
-export type Ticket = { id: string; kind: 'Meldung' | 'Idee' | 'Learning' | 'Anliegen'; title: string; body: string; branch: string; branchId: string; allStudios: boolean; status: 'Neu' | 'Zugewiesen' | 'In Arbeit' | 'Erledigt'; who: string; when: string; createdAt?: string; assignee: string | null; photo: string | null; mediaKind: 'photo' | 'video'; viaAI: boolean; mine: boolean; votes: number; voted: boolean; comments: Comment[] }
+export type Ticket = { id: string; kind: 'Meldung' | 'Idee' | 'Learning' | 'Anliegen'; title: string; body: string; branch: string; branchId: string; allStudios: boolean; status: 'Neu' | 'Zugewiesen' | 'In Arbeit' | 'Erledigt'; who: string; when: string; createdAt?: string; assignee: string | null; assigneeId?: string | null; photo: string | null; mediaKind: 'photo' | 'video'; viaAI: boolean; mine: boolean; votes: number; voted: boolean; comments: Comment[] }
 export type CommentFile = { path: string; name: string; type: string; size: number; url: string | null }
 export type Comment = { id: string; author: string; authorId: string | null; body: string; when: string; files: CommentFile[] }
 export type Ev = { id: string; title: string; kind: string; description: string; startsAt: string; endsAt: string | null; place: string; link: string | null; capacity: number | null; registerUntil: string | null; audienceBranches: string[]; audienceSkills: string[]; audiencePeople: string[]; phorestSync: boolean; phorestPaid: boolean; taken: number; waiting: number; createdBy: string | null; raw: { title: string; description: string; place: string }; image: string | null; imagePath: string | null; createdAt: string }
@@ -103,7 +103,7 @@ export const useApp = () => useContext(C)!
 const toStaff = (e: any, branches: Branch[], photos: Map<string, string>): Staff => ({
   id: e.id, first: e.first_name, last: e.last_name, branch: branches.find(b => b.id === e.branch_id)?.name ?? e.branch_id, branch_id: e.branch_id, extra: e.extra_branch_ids ?? [],
   role: e.job_title, skills: e.skills ?? [], photo: e.photo_path ? photos.get(e.photo_path) ?? null : null, app_role: e.app_role, active: e.active, email: e.email, phone: e.phone ?? null, appInstalled: !!e.app_installed_at, pushEnabled: !!e.push_enabled, about: e.about ?? null,
-  kind: e.staff_kind ?? null, deputyId: e.deputy_id ?? null,
+  kind: e.staff_kind ?? null, deputyId: e.deputy_id ?? null, birthday: e.birthday ?? null, pushPausedUntil: e.push_paused_until ?? null,
 })
 
 // Fetch pagination must fail explicitly; an unavailable table is not an empty list.
@@ -134,7 +134,7 @@ function ticketSnapshot(tks: any[], comments: any[], votes: { ticket_id: string;
   return tks.map(x => ({
     id: x.id, kind: x.kind, title: x.title, body: x.body, branch: x.all_studios ? tr('Alle Studios') : branches.find(b => b.id === x.branch_id)?.name ?? x.branch_id,
     branchId: x.branch_id, allStudios: !!x.all_studios, status: x.status, who: x.created_by_name,
-    when: relWhen(x.created_at), createdAt: x.created_at, assignee: x.assignee, photo: x.photo_path ? photos.get(x.photo_path) ?? null : null, mediaKind: x.media_kind ?? 'photo', viaAI: x.via_ai,
+    when: relWhen(x.created_at), createdAt: x.created_at, assignee: x.assignee, assigneeId: x.assignee_id ?? null, photo: x.photo_path ? photos.get(x.photo_path) ?? null : null, mediaKind: x.media_kind ?? 'photo', viaAI: x.via_ai,
     mine: x.created_by === employeeId, votes: votes.filter(v => v.ticket_id === x.id).length, voted: votes.some(v => v.ticket_id === x.id && v.employee_id === employeeId),
     comments: comments.filter(c => c.ticket_id === x.id).map(c => ({ id: c.id, author: c.author_name, authorId: c.author_id, body: c.body, when: relWhen(c.created_at), files: commentFiles(c.attachments, photos) })),
   }))
@@ -309,7 +309,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const all = (q: () => any) => allRows(q, scope)
     const [br, em, sk, nw, rd, tt, ti, tc, tk, ev, cnt, rg, wk, ob, obp, mp, fl, tcm, tvt, sbd, qz, qa, pl, plq, pla] = await Promise.all([
       sb.from('branches').select('id, name, is_office').order('sort').abortSignal(scope.signal),
-      sb.from('employees').select('id, email, phone, first_name, last_name, job_title, app_role, branch_id, extra_branch_ids, skills, photo_path, active, app_installed_at, push_enabled, about, staff_kind, deputy_id').order('first_name').abortSignal(scope.signal),
+      sb.from('employees').select('id, email, phone, first_name, last_name, job_title, app_role, branch_id, extra_branch_ids, skills, photo_path, active, app_installed_at, push_enabled, about, staff_kind, deputy_id, birthday, push_paused_until').order('first_name').abortSignal(scope.signal),
       sb.from('skills').select('name').order('sort').abortSignal(scope.signal),
       sb.from('news').select('*').order('publish_at', { ascending: false }).abortSignal(scope.signal),
       all(() => sb.from('news_reads').select('news_id, employee_id, confirmed_at').order('news_id')),
@@ -359,7 +359,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       id: n.id, title: tx(n, 'title', lang), teaser: tx(n, 'teaser', lang), body: tx(n, 'body', lang), author: n.author_name || tr('Büro'), authorId: n.author_id ?? null, tag: n.tag, mustRead: n.must_read,
       date: fmtDate(n.publish_at), audience: n.audience_people?.length ? `${n.audience_people.length} ${n.audience_people.length === 1 ? tr('Person') : tr('Personen')}` : [n.audience_branches?.length ? n.audience_branches.map(bname).join(', ') : tr('Alle Studios'), ...(n.audience_groups ?? []), ...(n.audience_skills ?? [])].join(' · '),
       audienceBranches: n.audience_branches ?? [], audienceGroups: n.audience_groups ?? [], audienceSkills: n.audience_skills ?? [], audiencePeople: n.audience_people ?? [],
-      publishAt: n.publish_at, wikiCategory: n.wiki_category, image: n.image_path ? nImgs.get(n.image_path) ?? null : null,
+      publishAt: n.publish_at, wikiCategory: n.wiki_category, image: n.image_path ? nImgs.get(n.image_path) ?? null : null, imagePath: n.image_path ?? null,
+      articleId: n.article_id ?? null, eventId: n.event_id ?? null, birthdayOf: n.birthday_of ?? null,
       orig: lang !== 'DE' && n.i18n?.[lang] ? { title: n.title, teaser: n.teaser, body: n.body } : null,
     })))
     if (progressCurrent) setNewsReads((rd.data ?? []) as Ctx['newsReads'])
@@ -585,9 +586,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (!current()) return
       const cur = tickets.find(x => x.id === id)?.status
       const status = a && cur === 'Neu' ? 'Zugewiesen' : !a && cur === 'Zugewiesen' ? 'Neu' : cur
-      await sb.from('tickets').update({ assignee: a || null, status }).eq('id', id).abortSignal(scope!.signal); await reload()
+      const { error } = await sb.from('tickets').update({ assignee: a || null, status }).eq('id', id).abortSignal(scope!.signal); await reload(); if (error) throw error
     },
-    setStatus: async (id, s) => { if (!current()) return; await sb.from('tickets').update({ status: s }).eq('id', id).abortSignal(scope!.signal); await reload() },
+    setStatus: async (id, s) => { if (!current()) return; const { error } = await sb.from('tickets').update({ status: s }).select('id').eq('id', id).abortSignal(scope!.signal); await reload(); if (error) throw error },
     events, joined, declined, waiting, registrations, standby, demoData, privateChats, quizzes, attempts, polls, pollAnswers,
     submitPoll: async (pollId, answers) => {
       if (!current()) return false

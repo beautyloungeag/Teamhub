@@ -30,7 +30,8 @@ export function TicketsAdmin() {
   const { tickets, assign, setStatus, staff, me, branches } = useApp()
   const [view, setView] = useState<View>('team'), [f, setF] = useState<'Alle' | Ticket['kind']>('Alle'), [st, setSt] = useState<'offen' | 'erledigt'>('offen')
   const [q, setQ] = useState(''), [br, setBr] = useState(''), [sort, setSort] = useState<Sort>('neu'), [open, setOpen] = useState<string | null>(null)
-  const assignees = ['Facility', ...new Set(staff.filter(s => real(s) && s.app_role !== 'mitarbeiterin').map(s => `${s.first} ${s.last}`))]
+  // Zuweisen an alle Personen (Renée 02.12.: Ideen an die Person, die sie umsetzt); Leitung und Büro zuerst
+  const assignees = ['Facility', ...new Set([...staff.filter(s => real(s) && s.app_role !== 'mitarbeiterin'), ...staff.filter(s => real(s) && s.app_role === 'mitarbeiterin')].map(s => `${s.first} ${s.last}`))]
   const officeAssignees = ['Büro', ...staff.filter(s => real(s) && s.app_role === 'buero').map(s => `${s.first} ${s.last}`)]
   const canEdit = (tk: Ticket) => me.app_role === 'buero' || (tk.kind !== 'Anliegen' && me.app_role === 'filialleitung' && tk.branchId !== 'buero' && (tk.branchId === me.branch_id || (me.extra ?? []).includes(tk.branchId)))
   const studioName = (t: Ticket) => t.allStudios ? 'Alle Studios' : branches.find(b => b.id === t.branchId)?.name ?? t.branch
@@ -66,8 +67,8 @@ export function TicketsAdmin() {
         <td className="px-4 py-3"><span className="flex items-center gap-3 min-w-0">{kindIcon(t.kind)}<span className="min-w-0"><span className="block truncate">{t.title}</span><span className="block text-[12.5px] text-mute truncate">{t.kind === 'Anliegen' ? 'Vertraulich' : t.kind} · {t.who}{t.photo ? ` · ${t.mediaKind === 'video' ? 'Video' : 'Foto'}` : ''}{t.comments.length ? ` · ${t.comments.length} Kommentar${t.comments.length > 1 ? 'e' : ''}` : ''}{t.kind === 'Idee' && t.votes ? ` · ${t.votes} unterstützen` : ''}{t.viaAI ? ` · über ${ASSISTANT}` : ''}</span></span></span></td>
         <td className="px-4 text-mute truncate">{studioName(t)}</td>
         <td className={`px-4 truncate ${late ? 'text-alert' : 'text-mute'}`} title={late ? 'Seit über einer Woche nicht angefasst' : undefined}>{st === 'offen' ? age.text : t.when}</td>
-        <td className="px-4" onClick={e => e.stopPropagation()}>{canEdit(t) ? <Select compact className="w-full" value={t.assignee ?? ''} onChange={v => assign(t.id, v)} placeholder="Zuweisen …" options={(t.kind === 'Anliegen' ? officeAssignees : assignees).map(a => ({ value: a, label: a }))} /> : <span className="text-mute">{t.assignee ?? '–'}</span>}</td>
-        <td className="px-4" onClick={e => e.stopPropagation()}>{canEdit(t) ? <Select compact className="w-full" value={t.status} onChange={v => setStatus(t.id, v as Ticket['status'])} options={STATES.map(x => ({ value: x, label: x }))} /> : <span className="text-[13px]"><TicketStatus s={t.status} /></span>}</td>
+        <td className="px-4" onClick={e => e.stopPropagation()}>{canEdit(t) ? <Select compact className="w-full" value={t.assignee ?? ''} onChange={v => { assign(t.id, v).catch(() => toast('Zuweisen hat nicht geklappt', 'error')) }} placeholder="Zuweisen …" options={(t.kind === 'Anliegen' ? officeAssignees : assignees).map(a => ({ value: a, label: a }))} /> : <span className="text-mute">{t.assignee ?? '–'}</span>}</td>
+        <td className="px-4" onClick={e => e.stopPropagation()}>{canEdit(t) ? <Select compact className="w-full" value={t.status} onChange={v => { setStatus(t.id, v as Ticket['status']).catch(() => toast('Speichern hat nicht geklappt', 'error')) }} options={STATES.map(x => ({ value: x, label: x }))} /> : <span className="text-[13px]"><TicketStatus s={t.status} /></span>}</td>
         <td className="px-2 text-right text-mute"><ChevronRight size={15} className="inline" /></td>
       </tr> })}</tbody></table>}
   </>)
@@ -100,8 +101,8 @@ function TicketPage({ tk, canEdit, assignees, onBack }: { tk: Ticket; canEdit: b
           <Section className="mt-10" title="Verlauf"><Comments tk={tk} /></Section>
         </div>
         <div className="self-start order-first min-[900px]:order-none">
-          <DataRow label="Status" value={canEdit ? <Select compact className="w-40" value={tk.status} onChange={v => setStatus(tk.id, v as Ticket['status'])} options={STATES.map(x => ({ value: x, label: x }))} /> : <TicketStatus s={tk.status} />} />
-          <DataRow label="Zuständig" value={canEdit ? <Select compact className="w-40" value={tk.assignee ?? ''} onChange={v => assign(tk.id, v)} placeholder="Zuweisen …" options={assignees.map(a => ({ value: a, label: a }))} /> : tk.assignee ?? '–'} />
+          <DataRow label="Status" value={canEdit ? <Select compact className="w-40" value={tk.status} onChange={v => { setStatus(tk.id, v as Ticket['status']).catch(() => toast('Speichern hat nicht geklappt', 'error')) }} options={STATES.map(x => ({ value: x, label: x }))} /> : <TicketStatus s={tk.status} />} />
+          <DataRow label="Zuständig" value={canEdit ? <Select compact className="w-40" value={tk.assignee ?? ''} onChange={v => { assign(tk.id, v).catch(() => toast('Zuweisen hat nicht geklappt', 'error')) }} placeholder="Zuweisen …" options={assignees.map(a => ({ value: a, label: a }))} /> : tk.assignee ?? '–'} />
           <DataRow label="Gemeldet von" value={tk.who} />
           <DataRow label="Wann" value={tk.when} />
           <DataRow label="Studio" value={studio} />

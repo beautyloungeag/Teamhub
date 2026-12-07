@@ -114,16 +114,36 @@ type PollDraft = { id?: string; anonymous: boolean; show_results: boolean; close
 const KIND: [QDraft['kind'], string][] = [['single', 'Eine Antwort'], ['multi', 'Mehrere Antworten'], ['scale', 'Skala 1–5'], ['text', 'Freitext']]
 const localInput = (iso: string | null) => iso ? new Date(new Date(iso).getTime() - new Date(iso).getTimezoneOffset() * 60000).toISOString().slice(0, 16) : ''
 
-function Compose({ edit, onClose }: { edit: News | null; onClose: () => void }) {
+/** News-Editor. Mit `seed` öffnet er sich vorausgefüllt aus einem Wissensartikel oder einer Schulung (Renée 02.12.):
+ *  Jarvis fasst zusammen, die News verweist auf die Quelle (news.article_id / news.event_id). */
+export type NewsSeed = { article_id?: string; event_id?: string }
+export function Compose({ edit, onClose, seed }: { edit: News | null; onClose: () => void; seed?: NewsSeed }) {
   const { branches, me, reload, skillCatalog, staff, polls } = useApp()
   const audience = useAudience()
   const office = me.app_role === 'buero'
   const mine = [me.branch_id, ...(me.extra ?? [])].filter(b => b !== 'buero')
   const studios = branches.filter(b => !b.is_office && (office || mine.includes(b.id)))
-  const [f, setF] = useState({ title: '', teaser: '', body: '', tag: 'Salon', must: false, branches: office ? [] as string[] : [me.branch_id], groups: [] as string[], skills: [] as string[], people: [] as string[], when: '', wiki: '', image: '' })
+  const [f, setF] = useState({ title: '', teaser: '', body: '', tag: seed?.event_id ? 'Schulung' : 'Salon', must: true, branches: office ? [] as string[] : [me.branch_id], groups: [] as string[], skills: [] as string[], people: [] as string[], when: '', wiki: '', image: '' })
   const [poll, setPoll] = useState<PollDraft | null>(null)
   const [brief, setBrief] = useState(''), [imgPrompt, setImgPrompt] = useState(''), [ai, setAi] = useState<'' | 'text' | 'image'>(''), [preview, setPreview] = useState<string | null>(null)
-  const [pq, setPq] = useState(''), [err, setErr] = useState(''), [busy, setBusy] = useState(false), [loaded, setLoaded] = useState(!edit)
+  const [pq, setPq] = useState(''), [err, setErr] = useState(''), [busy, setBusy] = useState(false), [loaded, setLoaded] = useState(!edit && !seed)
+  const [link, setLink] = useState<NewsSeed>(seed ?? {})
+  // Aus Artikel oder Schulung: Entwurf holen, danach wie gewohnt prüfen und veröffentlichen
+  useEffect(() => {
+    if (edit || !seed) return
+    let alive = true
+    ;(async () => {
+      const { data, error } = await supabase!.functions.invoke('newsdraft', { body: { action: 'from', ...seed } })
+      if (!alive) return
+      if (error || !data?.ok) setErr('Jarvis konnte gerade keinen Entwurf schreiben. Du kannst die News selbst schreiben.')
+      else {
+        setF(v => ({ ...v, title: data.title, teaser: data.teaser, body: data.body, image: data.image_path ?? '' }))
+        if (data.image_path) { const { data: u } = await supabase!.storage.from('media').createSignedUrl(data.image_path, 3600); if (alive) setPreview(u?.signedUrl ?? null) }
+      }
+      setLoaded(true)
+    })()
+    return () => { alive = false }
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
   // Bearbeiten: Originaltext (Deutsch) aus der Datenbank, nicht die angezeigte Übersetzung
   useEffect(() => {
     if (!edit) return
@@ -131,6 +151,7 @@ function Compose({ edit, onClose }: { edit: News | null; onClose: () => void }) 
       const { data: n } = await supabase!.from('news').select('*').eq('id', edit.id).single()
       if (n) setF({ title: n.title, teaser: n.teaser ?? '', body: n.body ?? '', tag: NEWS_CATS.includes(n.tag) ? n.tag : n.tag === 'Pflicht' || n.tag === 'Hygiene' ? 'Wichtig' : 'Salon', must: n.must_read, branches: n.audience_branches ?? [], groups: n.audience_groups ?? [], skills: n.audience_skills ?? [], people: n.audience_people ?? [],
         when: new Date(n.publish_at) > new Date() ? localInput(n.publish_at) : '', wiki: n.wiki_category ?? '', image: n.image_path ?? '' })
+      if (n) setLink({ article_id: n.article_id ?? undefined, event_id: n.event_id ?? undefined })
       if (n?.image_path) { const { data: u } = await supabase!.storage.from('media').createSignedUrl(n.image_path, 3600); setPreview(u?.signedUrl ?? null) }
       const p = polls.find(x => x.newsId === edit.id)
       if (p) {
@@ -203,6 +224,7 @@ function Compose({ edit, onClose }: { edit: News | null; onClose: () => void }) 
     const row = {
       title: f.title.trim(), teaser: f.teaser.trim() || f.body.trim().slice(0, 140), body: f.body.trim(), tag: f.tag, must_read: f.must,
       audience_branches: br, audience_groups: f.groups, audience_skills: f.skills, audience_people: f.people, image_path: f.image || null, wiki_category: f.wiki || null,
+      article_id: link.article_id ?? null, event_id: link.event_id ?? null,
     }
     let id = edit?.id ?? null, error: { message: string } | null = null
     if (edit) {
@@ -223,10 +245,10 @@ function Compose({ edit, onClose }: { edit: News | null; onClose: () => void }) 
   const setQ = (i: number, q: Partial<QDraft>) => poll && setPoll({ ...poll, questions: poll.questions.map((x, j) => j === i ? { ...x, ...q } : x) })
   const toggle = (on: boolean, label: string, onClick: () => void, disabled = false) => <button type="button" disabled={disabled} onClick={onClick} className={`h-9 px-3 rounded-[9px] flex items-center gap-2 text-[13px] transition disabled:opacity-50 ${on ? 'bg-olive-700 text-white' : 'bg-white text-ink/80'}`}>{on && <Check size={13} strokeWidth={2.6} />}{label}</button>
   return (
-    <Modal width={980} title={edit ? 'News bearbeiten' : 'Neue News'} onClose={onClose} footer={<><span className="mr-auto text-[13px] text-olive-700">Erreicht {reach} {reach === 1 ? 'Person' : 'Personen'}{edit ? ' · beim Speichern geht keine neue Mitteilung raus' : ''}</span><button onClick={onClose} className={btn2}>Abbrechen</button><button disabled={busy || !loaded} onClick={publish} className={btn}>{edit ? 'Speichern' : f.when ? 'Einplanen' : 'Veröffentlichen'}</button></>}>
+    <Modal width={980} title={edit ? 'News bearbeiten' : seed ? (seed.article_id ? 'News aus Wissensartikel' : 'News aus Schulung') : 'Neue News'} onClose={onClose} footer={<><span className="mr-auto text-[13px] text-olive-700">Erreicht {reach} {reach === 1 ? 'Person' : 'Personen'}{edit ? ' · beim Speichern geht keine neue Mitteilung raus' : ''}</span><button onClick={onClose} className={btn2}>Abbrechen</button><button disabled={busy || !loaded} onClick={publish} className={btn}>{edit ? 'Speichern' : f.when ? 'Einplanen' : 'Veröffentlichen'}</button></>}>
       {!loaded ? <p className="text-[14px] text-mute py-6">Lädt …</p> : <div className="grid grid-cols-1 min-[900px]:grid-cols-[minmax(0,1fr)_300px] gap-6">
         <div className="space-y-3">
-          {!edit && <div className="flex gap-2 items-center rounded-[12px] bg-sage-50 p-2"><BMark className="w-7 h-7" working={!!ai} />
+          {!edit && !seed && <div className="flex gap-2 items-center rounded-[12px] bg-sage-50 p-2"><BMark className="w-7 h-7" working={!!ai} />
             <input value={brief} onChange={e => setBrief(e.target.value)} onKeyDown={e => e.key === 'Enter' && draft()} placeholder="Worum geht es? Jarvis schreibt einen Entwurf" className="flex-1 h-9 bg-transparent px-1 text-[14px] outline-none" />
             <button disabled={!brief.trim() || !!ai} onClick={draft} className="h-9 px-3 rounded-[8px] bg-olive-700 text-white text-[13px] disabled:opacity-40">{ai === 'text' ? 'Schreibt …' : 'Entwurf schreiben'}</button></div>}
           <input value={f.title} onChange={e => setF({ ...f, title: e.target.value })} placeholder="Titel" className="w-full text-[20px] font-medium outline-none" />

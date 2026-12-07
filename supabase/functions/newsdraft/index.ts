@@ -30,6 +30,51 @@ Deno.serve(async (req) => {
     } catch { return json({ ok: false, error: 'ai_unavailable' }, 503) }
   }
 
+  // News aus einem Wissensartikel oder einer Schulung (Renée 02.12.): Jarvis fasst zusammen, die News verweist darauf.
+  // Gelesen wird mit den Rechten der Person (RLS), das Titelbild wird in den News-Ordner kopiert.
+  if (body.action === 'from') {
+    const articleId = typeof body.article_id === 'string' ? body.article_id : null, eventId = typeof body.event_id === 'string' ? body.event_id : null
+    if (!articleId === !eventId) return json({ ok: false, error: 'bad_request' }, 400)
+    let source = '', image: string | null = null, kind: 'wiki' | 'event' = 'wiki'
+    if (articleId) {
+      const { data: a } = await user.from('wiki_articles').select('id, title, category, intro, body, cover_path, access_level').eq('id', articleId).maybeSingle()
+      if (!a) return json({ ok: false, error: 'not_found' }, 404)
+      source = `Wissensartikel „${a.title}“ (Thema ${a.category})\nKurzfassung: ${a.intro ?? ''}\n\n${String(a.body ?? '').slice(0, 12000)}`
+      image = a.access_level === 'alle' ? a.cover_path : null
+    } else {
+      kind = 'event'
+      const { data: e } = await user.from('events').select('id, title, kind, description, starts_at, ends_at, place, link, register_until, image_path').eq('id', eventId).maybeSingle()
+      if (!e) return json({ ok: false, error: 'not_found' }, 404)
+      const f = (d: string | null) => d ? new Intl.DateTimeFormat('de-CH', { timeZone: 'Europe/Zurich', weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }).format(new Date(d)) : ''
+      source = `${e.kind} „${e.title}“\nWann: ${f(e.starts_at)}${e.ends_at ? ' bis ' + f(e.ends_at) : ''}\nOrt: ${e.place ?? ''}${e.register_until ? '\nAnmeldung bis: ' + f(e.register_until) : ''}\n\n${String(e.description ?? '').slice(0, 6000)}`
+      image = e.image_path
+    }
+    try {
+      const out = await aiJson<{ title: string; teaser: string; body: string }>([
+        'Du schreibst interne News für das Team der Beautylounge AG, sechs Kosmetikstudios in der Region Basel.',
+        kind === 'wiki'
+          ? 'Aus einem Wissensartikel machst du eine kurze News: was ist neu oder wichtig, das Wesentliche in drei bis fünf Sätzen. Am Ende ein Satz, dass der ganze Artikel im Wissen steht (die App zeigt darunter einen Knopf «Zum Artikel»).'
+          : 'Aus einer Schulung oder einem Termin machst du eine kurze Ankündigung: worum geht es, für wen, wann und wo. Am Ende ein Satz, dass man sich in der App anmelden kann (die App zeigt darunter einen Knopf «Zur Schulung»).',
+        'Stil: freundlich, klar, Schweizer Hochdeutsch (ss statt ß), das Team wird mit „ihr“ angesprochen. Keine Emojis, keine Floskeln.',
+        'Höchstens 90 Wörter im Text, Absätze mit einer Leerzeile. Nur Fakten aus der Vorlage, nichts erfinden.',
+        'Titel höchstens 60 Zeichen, Kurzfassung höchstens 140 Zeichen.',
+        'Gib nur JSON zurück: {"title":string,"teaser":string,"body":string}',
+      ].join('\n'), source)
+      let path: string | null = null
+      if (image) {
+        const admin = createClient(url, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!)
+        const { data: blob } = await admin.storage.from('media').download(image)
+        if (blob) {
+          const ext = (image.split('.').pop() ?? 'jpg').toLowerCase().replace(/[^a-z0-9]/g, '') || 'jpg'
+          const target = `news/${new Date().toISOString().slice(0, 10)}-${crypto.randomUUID().slice(0, 8)}.${ext}`
+          const { error } = await admin.storage.from('media').upload(target, blob, { contentType: blob.type || 'image/jpeg' })
+          if (!error) path = target
+        }
+      }
+      return json({ ok: true, title: String(out.title ?? ''), teaser: String(out.teaser ?? ''), body: String(out.body ?? ''), image_path: path, article_id: articleId, event_id: eventId })
+    } catch { return json({ ok: false, error: 'ai_unavailable' }, 503) }
+  }
+
   if (body.action === 'image') {
     const prompt = String(body.prompt ?? '').slice(0, 1500)
     const key = Deno.env.get('OPENAI_API_KEY')

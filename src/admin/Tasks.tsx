@@ -6,6 +6,7 @@ import { supabase } from '../lib/supabase'
 import { toast } from '../Toast'
 import { Avatar } from '../People'
 import { useTodos, reloadTodos, isLate, useDue, ReminderField, remindAt, remindKind, HandOver, type Todo, type Remind } from '../Todos'
+import { TeamLists } from '../TeamLists'
 import { H, New, Th, inpStone, btn, btn2, Err, retranslate, Select, Seg, Modal, Chips, Back, Section, Status, Empty, ReadOnly } from './kit'
 import { Donut } from './charts'
 import { weekdaysOf } from '../lib/recurrence'
@@ -31,16 +32,17 @@ export function TasksAdmin() {
   const { me, branches } = useApp()
   const office = me.app_role === 'buero'
   const studios = branches.filter(b => !b.is_office && (office || [me.branch_id, ...(me.extra ?? [])].includes(b.id)))
-  const [tab, setTab] = useState<'heute' | 'einzeln' | 'listen'>('heute')
+  const [tab, setTab] = useState<'heute' | 'einzeln' | 'listen' | 'team'>('heute')
   const [assign, setAssign] = useState<Todo | 'neu' | null>(null), [page, setPage] = useState<string | 'neu' | null>(null)
   const open = useTodos().filter(x => !x.done_at && !(x.assignee_id && x.assignee_id === x.created_by)).length
   if (page) return <ChecklistPage id={page} onBack={() => setPage(null)} />
   return (<>
-    <H action={tab === 'listen' ? <New onClick={() => setPage('neu')}>Neue Checkliste</New> : <New onClick={() => setAssign('neu')}>Aufgabe zuweisen</New>}>Aufgaben</H>
-    <div className="mb-6"><Seg value={tab} onChange={setTab} items={[['heute', 'Heute'], ['einzeln', <>Einzelaufgaben{open > 0 && <span className="ml-1.5 text-mute tabular-nums">{open}</span>}</>], ['listen', 'Checklisten']]} /></div>
+    <H action={tab === 'team' ? undefined : tab === 'listen' ? <New onClick={() => setPage('neu')}>Neue Checkliste</New> : <New onClick={() => setAssign('neu')}>Aufgabe zuweisen</New>}>Aufgaben</H>
+    <div className="mb-6"><Seg value={tab} onChange={setTab} items={[['heute', 'Heute'], ['einzeln', <>Einzelaufgaben{open > 0 && <span className="ml-1.5 text-mute tabular-nums">{open}</span>}</>], ['listen', 'Checklisten'], ['team', 'Team-Listen']]} /></div>
     {tab === 'heute' && <Today studios={studios} onOpenList={setPage} onOpenTodo={setAssign} />}
     {tab === 'einzeln' && <Single onOpen={setAssign} />}
     {tab === 'listen' && <Lists onOpen={setPage} />}
+    {tab === 'team' && <div className="max-w-[720px]"><p className="mb-4 text-[13px] text-mute">Gemeinsame Listen je Studio, z. B. Bestellungen. Alle im Studio tragen ein und haken ab, Name, Datum und Uhrzeit stehen automatisch dabei.</p><TeamLists compact /></div>}
     {assign && <AssignModal todo={assign === 'neu' ? null : assign} onClose={() => setAssign(null)} />}
   </>)
 }

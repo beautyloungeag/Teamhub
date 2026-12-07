@@ -114,7 +114,9 @@ Deno.serve(async (req) => {
   const files: File[] = (Array.isArray(body.files) ? body.files : []).slice(0, 4)
     .filter((f: any) => f && typeof f.name === 'string' && (typeof f.text === 'string' || (typeof f.data === 'string' && f.data.length < 14e6)))
     .map((f: any) => ({ name: String(f.name).slice(0, 120), mime: String(f.mime ?? 'application/octet-stream'), data: f.data, text: typeof f.text === 'string' ? f.text.slice(0, 60000) : undefined }))
-  const q = String(message).slice(0, 4000).trim() || (files.length ? 'Schau dir bitte die Datei an.' : '')
+  // Lange Texte (Renée 02.12.: «er nimmt nur die erste Hälfte»): früher bei 4'000 Zeichen abgeschnitten.
+  // Leitung und Büro bis 60'000 Zeichen wie bei Textdateien, Mitarbeiterinnen bis 8'000.
+  const q = String(message).slice(0, me.app_role === 'mitarbeiterin' ? 8000 : 60000).trim() || (files.length ? 'Schau dir bitte die Datei an.' : '')
   if (!q) return json({ ok: false, error: 'empty' }, 400)
   const tier = MODELS[body.model] ? String(body.model) : 'standard'
   const web = body.web === true
@@ -371,7 +373,7 @@ Deno.serve(async (req) => {
         if (!office) rq = rq.eq('published', true)
         const { data } = office || byId.has(id) ? await rq.maybeSingle() : { data: null }
         if (data) readIds.add(data.id)
-        return data ? { id: data.id, titel: data.title, kategorie: data.category, text: String(data.body ?? '').slice(0, office ? 30000 : 7000) } : { error: 'nicht_gefunden' }
+        return data ? { id: data.id, titel: data.title, kategorie: data.category, text: String(data.body ?? '').slice(0, office ? 60000 : 7000) } : { error: 'nicht_gefunden' }
       }
       if (name === 'news') {
         emit({ step: 'news' })
@@ -451,7 +453,7 @@ Deno.serve(async (req) => {
       }
       return { ok: true, mode: 'ki', ...answer, model: model }
     }
-    const past = history.slice(-12).map((h: any) => ({ role: h.me ? 'user' : 'assistant', content: String(h.t ?? '').slice(0, 2000) }))
+    const past = history.slice(-12).map((h: any) => ({ role: h.me ? 'user' : 'assistant', content: String(h.t ?? '').slice(0, me.app_role === 'mitarbeiterin' ? 2000 : 12000) }))
     const { id: model, effort } = MODELS[tier]
     const ai = async (path: string, payload: Record<string, unknown>) => {
       const r = await fetch(`https://api.openai.com/v1/${path}`, { method: 'POST', headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' }, body: JSON.stringify(privateRequest(payload)), signal: AbortSignal.timeout(150000) })
@@ -460,7 +462,8 @@ Deno.serve(async (req) => {
     }
     const run = async (calls: { id: string; name: string; args: string }[]) => Promise.all(calls.map(async (c) => {
       let args: any = {}; try { args = JSON.parse(c.args || '{}') } catch { /* leer */ }
-      return { id: c.id, output: JSON.stringify(await runTool(c.name, args)).slice(0, 14000) }
+      // Ganzer Artikel beim Neufassen, sonst sah Jarvis nur die erste Hälfte (02.12.)
+      return { id: c.id, output: JSON.stringify(await runTool(c.name, args)).slice(0, c.name === 'read_article' ? 64000 : 14000) }
     }))
     // Frage samt Anhängen: Bilder direkt, PDF und Office-Dateien als Datei, ausgelesener Text als Text
     const userParts = [{ type: 'input_text', text: q }, ...files.map((f) => f.text != null

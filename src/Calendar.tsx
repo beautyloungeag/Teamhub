@@ -25,9 +25,10 @@ const phorestUrl = () => {
 
 export function Terminbuch({ compact }: { compact?: boolean }) {
   const { me, branches, myPhorest, t } = useApp()
-  // Alle Studios lassen sich ansehen, voreingestellt ist das eigene. Eigene Studios stehen oben.
+  // Büro und Filialleitung sehen alle Studios, Mitarbeiterinnen nur die eigenen (Renée 02.12., wie in Phorest; prüft auch der Server).
+  // Voreingestellt ist das eigene, eigene Studios stehen oben.
   const mine = [me.branch_id, ...(me.extra ?? [])]
-  const allowed = branches.filter(b => !b.is_office).sort((a, b) => Number(mine.includes(b.id)) - Number(mine.includes(a.id)))
+  const allowed = branches.filter(b => !b.is_office && (me.app_role !== 'mitarbeiterin' || mine.includes(b.id))).sort((a, b) => Number(mine.includes(b.id)) - Number(mine.includes(a.id)))
   const [branch, setBranch] = useState(allowed.find(b => b.id === me.branch_id)?.id ?? allowed[0]?.id ?? '')
   const [day, setDay] = useState(0)
   const [pick, setPick] = useState(false)

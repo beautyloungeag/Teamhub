@@ -19,11 +19,16 @@ export async function deliverChatPush(db:any,sendNotification:(sub:any,payload:s
  const {data:rows,error}=await db.rpc('claim_chat_push',{p_limit:80})
  if(error)throw new Error('chat_push_claim_failed')
  const counts={sent:0,failed:0,removed:0,skipped:0}
+ // Pausierte Mitteilungen (Ferien): Zustellung überspringen, Nachricht bleibt im Chat
+ const ids=[...new Set((rows??[]).map((r:any)=>r.employee_id).filter(Boolean))]
+ let paused=new Set<string>()
+ // Fehlt die Abfrage (z. B. im Test) oder scheitert sie, wird normal zugestellt
+ try{const {data:pausedRows}=ids.length?await db.from('employees').select('id').in('id',ids).gt('push_paused_until',new Date().toISOString()):{data:[]};paused=new Set((pausedRows??[]).map((p:any)=>p.id))}catch{/* zustellen */}
  // Limit provider and database work; no unbounded Promise.all on a team-wide message.
  for(let i=0;i<(rows??[]).length;i+=8)await Promise.all(rows.slice(i,i+8).map(async(row:any)=>{
   let outcome='sent',err:string|null=null
   try{
-   if(!allowedPushEndpoint(row.endpoint)){outcome='skipped';counts.skipped++}
+   if(!allowedPushEndpoint(row.endpoint)||paused.has(row.employee_id)){outcome='skipped';counts.skipped++}
    else {
     // A row may have been cancelled/read/reassigned since it was claimed.
     const {data:valid,error:checkError}=await db.rpc('chat_push_valid',{p_delivery:row.delivery_id,p_claim:row.claim_id})
