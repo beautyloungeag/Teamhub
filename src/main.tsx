@@ -17,6 +17,13 @@ if ('serviceWorker' in navigator) {
 }
 import './lib/push'
 import './lib/errors'
+import './lib/app-update'
+import { supabase } from './lib/supabase'
+
+// Abmelden leert den Bildspeicher des Service Workers (public/sw.js, «teamhub-media»)
+supabase?.auth.onAuthStateChange(event => {
+  if (event === 'SIGNED_OUT' && 'serviceWorker' in navigator) navigator.serviceWorker.controller?.postMessage({ type: 'media-clear' })
+})
 
 const stopViewport = installMobileViewport()
 if (import.meta.hot) import.meta.hot.dispose(stopViewport)
