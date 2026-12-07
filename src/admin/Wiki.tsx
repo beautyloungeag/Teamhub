@@ -5,6 +5,8 @@ import { Compose } from './News'
 import { openBenniDraft } from '../BenniChat'
 import { useApp, type WikiBlock } from '../store'
 import { supabase } from '../lib/supabase'
+import { signedUrls } from '../lib/signedUrls'
+import { shrinkImage, UPLOAD_CACHE } from '../lib/files'
 import { emojiOf, catKey, catLabel, EMOJI_CHOICES, AREAS, areaOf, assignedArea, fuzzyIncludes, type Area } from '../lib/wiki'
 import { PREVIEW_KEY } from '../Mobile'
 import { areaLook, AREA_ICONS, AREA_TONES, type AreaIcon } from '../lib/area-look'
@@ -430,8 +432,7 @@ function ArticleEditor({ id, category, onBack, onSaved, onDuplicated }: { id: st
   const sign = async (paths: string[]) => {
     const need = [...new Set(paths.filter(p => p && !/^https?:/.test(p) && !urlCache.current[p]))]
     if (need.length) {
-      const { data } = await supabase!.storage.from('media').createSignedUrls(need, 6 * 3600)
-      for (const x of data ?? []) if (x.signedUrl && x.path) urlCache.current[x.path] = x.signedUrl
+      for (const [p, u] of await signedUrls(supabase, 'media', need)) urlCache.current[p] = u
     }
     return Object.fromEntries(paths.filter(p => urlCache.current[p]).map(p => [p, urlCache.current[p]])) as Record<string, string>
   }
@@ -453,10 +454,11 @@ function ArticleEditor({ id, category, onBack, onSaved, onDuplicated }: { id: st
     })
   }, [id]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const upload = async (f: File) => {
+  const upload = async (raw: File) => {
+    const f = await shrinkImage(raw)
     if (f.size > 200 * 1024 * 1024) { toast('Die Datei ist grösser als 200 MB.', 'error'); return null }
     const path = `wiki/${level}/${Date.now()}-${f.name.replace(/[^\w.-]/g, '_')}`
-    const { error } = await supabase!.storage.from('media').upload(path, f, { contentType: f.type })
+    const { error } = await supabase!.storage.from('media').upload(path, f, { contentType: f.type, cacheControl: UPLOAD_CACHE })
     if (error) { toast('Hochladen hat nicht geklappt', 'error'); return null }
     const u = await sign([path])
     return { path, url: u[path] ?? '' }

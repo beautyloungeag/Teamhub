@@ -10,6 +10,7 @@ import {
   TrendingUp, MessageCircle, Clock, Share2, Circle, Mail, X, ChevronDown, Layers, Flame, ChevronsLeft, Bell } from 'lucide-react'
 import { useAuth } from './lib/auth'
 import { supabase } from './lib/supabase'
+import { signedUrlRecord } from './lib/signedUrls'
 import { phorest, type MyDay, type StaffWeek, type ClientHit, type ClientHistory } from './lib/phorest'
 import { pushState, enablePush, disablePush, testPush, reportDevice, isStandalone, isIOS, isAndroid, canPromptInstall, promptInstall, type PushState } from './lib/push'
 import { useApp, isoDay, addDays, zurichHour, type Lang, type News, type WikiArticle, type WikiBlock, type ItemMedia, type Staff, type Ticket } from './store'
@@ -930,8 +931,7 @@ function WikiDetail({ a, preview }: { a: WikiArticle; preview?: WikiPreviewData 
       if (a.mediaUrl && !/^https?:/.test(a.mediaUrl)) paths.push(a.mediaUrl)
       if (a.coverPath && !/^https?:/.test(a.coverPath)) paths.push(a.coverPath)
       if (paths.length) {
-        const { data: signed } = await supabase!.storage.from('media').createSignedUrls(paths, 3600)
-        setUrls(Object.fromEntries((signed ?? []).filter(x => x.signedUrl && x.path).map(x => [x.path!, x.signedUrl as string])))
+        setUrls(await signedUrlRecord(supabase, 'media', paths))
       }
     })
   }, [a])

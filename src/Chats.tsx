@@ -5,6 +5,8 @@ import { captureAccountScope, isCurrentAccountScope, onAccountScopeChange } from
 import { ChatTimeline, type ChatMessage } from './lib/chat-timeline'
 import { AlertTriangle, Camera, ChevronLeft, SquarePen, Send, Users, Search, Check, X, Settings2, Trash2 } from 'lucide-react'
 import { supabase } from './lib/supabase'
+import { signedUrlRecord } from './lib/signedUrls'
+import { shrinkImage, UPLOAD_CACHE } from './lib/files'
 import { useApp, type Staff } from './store'
 import { Avatar } from './People'
 import { BMark } from './Logo'
@@ -350,9 +352,7 @@ function ChatRoomSession({ id, onBack, embedded }: { id: string; onBack: () => v
     const need = (msgs ?? []).map(m => m.photo_path).filter((x): x is string => !!x && !photos[x])
     if (!need.length || !supabase) return
     let alive = true
-    void supabase.storage.from('chat-photos').createSignedUrls([...new Set(need)], 3600).then(({ data }) => {
-      if (alive && data) setPhotos(p => ({ ...p, ...Object.fromEntries(data.filter(x => x.signedUrl && x.path).map(x => [x.path!, x.signedUrl as string])) }))
-    })
+    void signedUrlRecord(supabase, 'chat-photos', need).then(urls => { if (alive) setPhotos(p => ({ ...p, ...urls })) })
     return () => { alive = false }
   }, [msgs]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (atBottom.current) scrollInPane(messagesPane.current, end.current, 'end') }, [msgs?.length])
@@ -400,9 +400,10 @@ function ChatRoomSession({ id, onBack, embedded }: { id: string; onBack: () => v
     if (file.size > 15 * 1024 * 1024) { toast(t('Das Foto ist grösser als 15 MB'), 'error'); return }
     setUploading(true); setSendError(false)
     try {
+      file = await shrinkImage(file)
       const msgId = crypto.randomUUID(), ext = (file.name.split('.').pop() || 'jpg').toLowerCase().replace(/[^a-z0-9]/g, '') || 'jpg'
       const path = `${id}/${msgId}.${['jpg', 'jpeg', 'png', 'webp', 'heic', 'heif', 'gif'].includes(ext) ? ext : 'jpg'}`
-      const up = await supabase.storage.from('chat-photos').upload(path, file, { contentType: file.type || 'image/jpeg' })
+      const up = await supabase.storage.from('chat-photos').upload(path, file, { contentType: file.type || 'image/jpeg', cacheControl: UPLOAD_CACHE })
       if (up.error || !active.current()) throw up.error ?? new Error('gone')
       const caption = text.trim()
       const { data, error } = await supabase.from('chat_messages').insert({ id: msgId, room_id: id, sender_id: me.id, body: caption || PHOTO_BODY, photo_path: path }).select('id, room_id, sender_id, body, created_at, photo_path').abortSignal(active.signal).single()

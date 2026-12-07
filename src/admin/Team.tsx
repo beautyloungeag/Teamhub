@@ -7,7 +7,7 @@ import { supabase } from '../lib/supabase'
 import { phorest, type StaffWeek } from '../lib/phorest'
 import { Avatar } from '../People'
 import { toast } from '../Toast'
-import { displayableImage } from '../lib/files'
+import { displayableImage, shrinkImage, UPLOAD_CACHE } from '../lib/files'
 import { PersonPerformance } from '../Performance'
 import { H, New, Th, Field, Section, DataRow, Status, Empty, inpStone, btn, btn2, Err, isTest, inBranch, Select, Modal, Dot, InfoTip } from './kit'
 
@@ -280,12 +280,12 @@ function PersonPhoto({ p }: { p: Staff }) {
     const scope = captureAccountScope(me.id); if (!scope) return
     setBusy(true)
     try {
-      const f = await displayableImage(raw)
+      const f = await shrinkImage(await displayableImage(raw), 640)
       if (!f.type.startsWith('image/') && !/\.(jpe?g|png|webp|heic|heif)$/i.test(f.name)) { toast('Bitte ein Foto wählen.', 'error'); return }
       if (f.size > 15 * 1024 * 1024) { toast('Das Foto ist grösser als 15 MB.', 'error'); return }
       const ext = (f.name.split('.').pop() || 'jpg').toLowerCase().replace(/[^a-z0-9]/g, '') || 'jpg'
       const path = `${me.id}/person-${p.id}-${Date.now()}.${ext}`
-      const up = await supabase!.storage.from('profile-photos').upload(path, f, { upsert: true, contentType: f.type || 'image/jpeg' })
+      const up = await supabase!.storage.from('profile-photos').upload(path, f, { upsert: true, contentType: f.type || 'image/jpeg', cacheControl: UPLOAD_CACHE })
       if (!isCurrentAccountScope(scope)) return
       if (up.error) { toast('Das Bild liess sich nicht hochladen', 'error'); return }
       const { error } = await supabase!.from('employees').update({ photo_path: path, updated_at: new Date().toISOString() }).eq('id', p.id).abortSignal(scope.signal)

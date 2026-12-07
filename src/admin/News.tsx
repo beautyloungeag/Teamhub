@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { Bell, Check, ChevronRight, ImagePlus, Pencil, Plus, Trash2, X } from 'lucide-react'
 import { useApp, inNewsAudience, fmtDate, GROUPS, type News, type Staff } from '../store'
 import { supabase } from '../lib/supabase'
+import { signedUrl } from '../lib/signedUrls'
+import { shrinkImage, UPLOAD_CACHE } from '../lib/files'
 import { notifyNow } from '../lib/push'
 import { downloadCsv } from '../lib/csv'
 import { BMark } from '../Logo'
@@ -138,7 +140,7 @@ export function Compose({ edit, onClose, seed }: { edit: News | null; onClose: (
       if (error || !data?.ok) setErr('Jarvis konnte gerade keinen Entwurf schreiben. Du kannst die News selbst schreiben.')
       else {
         setF(v => ({ ...v, title: data.title, teaser: data.teaser, body: data.body, image: data.image_path ?? '' }))
-        if (data.image_path) { const { data: u } = await supabase!.storage.from('media').createSignedUrl(data.image_path, 3600); if (alive) setPreview(u?.signedUrl ?? null) }
+        if (data.image_path) { const u = await signedUrl(supabase, 'media', data.image_path); if (alive) setPreview(u) }
       }
       setLoaded(true)
     })()
@@ -152,7 +154,7 @@ export function Compose({ edit, onClose, seed }: { edit: News | null; onClose: (
       if (n) setF({ title: n.title, teaser: n.teaser ?? '', body: n.body ?? '', tag: NEWS_CATS.includes(n.tag) ? n.tag : n.tag === 'Pflicht' || n.tag === 'Hygiene' ? 'Wichtig' : 'Salon', must: n.must_read, branches: n.audience_branches ?? [], groups: n.audience_groups ?? [], skills: n.audience_skills ?? [], people: n.audience_people ?? [],
         when: new Date(n.publish_at) > new Date() ? localInput(n.publish_at) : '', wiki: n.wiki_category ?? '', image: n.image_path ?? '' })
       if (n) setLink({ article_id: n.article_id ?? undefined, event_id: n.event_id ?? undefined })
-      if (n?.image_path) { const { data: u } = await supabase!.storage.from('media').createSignedUrl(n.image_path, 3600); setPreview(u?.signedUrl ?? null) }
+      if (n?.image_path) setPreview(await signedUrl(supabase, 'media', n.image_path))
       const p = polls.find(x => x.newsId === edit.id)
       if (p) {
         const [{ data: qs }, { count }] = await Promise.all([supabase!.from('poll_questions').select('id, kind, prompt, options').eq('poll_id', p.id).order('sort'), supabase!.from('poll_answers').select('question_id', { count: 'exact', head: true }).eq('poll_id', p.id)])
@@ -178,21 +180,22 @@ export function Compose({ edit, onClose, seed }: { edit: News | null; onClose: (
     setAi('')
     if (error || !data?.ok) { setErr('Das Bild konnte gerade nicht erzeugt werden.'); return }
     setF(v => ({ ...v, image: data.path }))
-    const { data: u } = await supabase!.storage.from('media').createSignedUrl(data.path, 3600); setPreview(u?.signedUrl ?? null)
+    setPreview(await signedUrl(supabase, 'media', data.path))
   }
   // Eigenes Foto statt KI-Bild (27.10.): echte Fotos aus dem Studio sind für News meist besser
   const photoInput = useRef<HTMLInputElement>(null)
-  const ownPhoto = async (file?: File) => {
-    if (!file) return
+  const ownPhoto = async (raw?: File) => {
+    if (!raw) return
+    const file = await shrinkImage(raw)
     if (!file.type.startsWith('image/')) { setErr('Bitte ein Foto wählen (JPG, PNG, HEIC).'); return }
     if (file.size > 25 * 1024 * 1024) { setErr('Das Foto ist grösser als 25 MB.'); return }
     setAi('image'); setErr('')
     const path = `news/${new Date().toISOString().slice(0, 10)}-${crypto.randomUUID().slice(0, 8)}.${(file.name.split('.').pop() || 'jpg').toLowerCase().replace(/[^a-z0-9]/g, '')}`
-    const { error } = await supabase!.storage.from('media').upload(path, file, { contentType: file.type })
+    const { error } = await supabase!.storage.from('media').upload(path, file, { contentType: file.type, cacheControl: UPLOAD_CACHE })
     setAi('')
     if (error) { setErr('Das Foto konnte nicht hochgeladen werden.'); return }
     setF(v => ({ ...v, image: path }))
-    const { data: u } = await supabase!.storage.from('media').createSignedUrl(path, 3600); setPreview(u?.signedUrl ?? null)
+    setPreview(await signedUrl(supabase, 'media', path))
   }
   const pollError = () => {
     if (!poll) return ''

@@ -7,7 +7,8 @@ import { captureAccountScope, isCurrentAccountScope, type AccountScope } from '.
 import { setWikiStructure, catLabel, type AreaRow } from './lib/wiki'
 import { tr, setCurrentLang, savedLang, locale, type Lang } from './lib/i18n'
 import { toast } from './Toast'
-import { displayableImage } from './lib/files'
+import { displayableImage, shrinkImage, UPLOAD_CACHE } from './lib/files'
+import { signedUrl as cachedSignedUrl, signedUrls } from './lib/signedUrls'
 export type { Lang }
 
 /* ---------- Typen ---------- */
@@ -118,12 +119,10 @@ async function allRows(q: () => any, scope: AccountScope) {
   return { data: out }
 }
 async function signedMap(bucket: string, paths: string[], scope: AccountScope) {
-  const result = new Map<string, string>()
-  if (!paths.length || !supabase || !isCurrentAccountScope(scope)) return result
-  const { data } = await supabase.storage.from(bucket).createSignedUrls([...new Set(paths)], 3600)
-  if (!isCurrentAccountScope(scope)) return result
-  for (const x of data ?? []) if (x.signedUrl && x.path) result.set(x.path, x.signedUrl)
-  return result
+  // Zwischengespeichert (lib/signedUrls): gleiche Adresse über Neuladen hinweg, damit das Gerät Bilder nicht neu lädt
+  if (!paths.length || !supabase || !isCurrentAccountScope(scope)) return new Map<string, string>()
+  const result = await signedUrls(supabase, bucket, paths)
+  return isCurrentAccountScope(scope) ? result : new Map<string, string>()
 }
 /** Anhänge eines Kommentars (ticket_comments.attachments) mit signierter Adresse */
 const attachmentPaths = (comments: any[]): string[] => comments.flatMap(c => Array.isArray(c.attachments) ? c.attachments.map((a: any) => a?.path).filter(Boolean) : [])
@@ -212,8 +211,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const signedUrl = useCallback(async (bucket: string, path: string) => {
     if (!supabase || !current()) return null
-    const { data } = await supabase.storage.from(bucket).createSignedUrl(path, 3600)
-    return current() ? data?.signedUrl ?? null : null
+    const url = await cachedSignedUrl(supabase, bucket, path)
+    return current() ? url : null
   }, [current])
 
   // A retry after an uncertain transport result must address the same insert.
@@ -489,11 +488,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
   if (!employee) return <C.Provider value={null}>{children}</C.Provider>
   const sb = supabase!
   const name = `${employee.first_name} ${employee.last_name.slice(0, 1)}.`
-  const upload = async (bucket: string, file: File, stem: string) => {
+  const upload = async (bucket: string, raw: File, stem: string) => {
     if (!current()) return null
+    const file = await shrinkImage(raw)
     const ext = (file.name.split('.').pop() || 'jpg').toLowerCase().replace(/[^a-z0-9]/g, '') || 'jpg'
     const path = `${employee.id}/${stem}.${ext}`
-    const { error } = await sb.storage.from(bucket).upload(path, file, { upsert: true, contentType: file.type || 'image/jpeg' })
+    // upsert auf festem Pfad: kurzer Zwischenspeicher, sonst sähe man ein ersetztes Foto bis zu einer Woche lang alt
+    const { error } = await sb.storage.from(bucket).upload(path, file, { upsert: true, contentType: file.type || 'image/jpeg', cacheControl: '3600' })
     return error || !current() ? null : path
   }
 
@@ -540,11 +541,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
       // Anhänge zuerst hochladen (eigener Ordner, Name aus der Kommentar-ID): ein erneuter Versuch überschreibt dieselben Dateien
       const attachments: { path: string; name: string; type: string; size: number }[] = []
       for (const [i, raw] of files.slice(0, 6).entries()) {
-        const file = await displayableImage(raw)
+        const file = await shrinkImage(await displayableImage(raw))
         if (!current()) return false
         const ext = (file.name.split('.').pop() || 'bin').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 8) || 'bin'
         const path = `${employee.id}/c-${id}-${i}.${ext}`
-        const { error } = await sb.storage.from('ticket-photos').upload(path, file, { upsert: true, contentType: file.type || 'application/octet-stream' })
+        const { error } = await sb.storage.from('ticket-photos').upload(path, file, { upsert: true, contentType: file.type || 'application/octet-stream', cacheControl: UPLOAD_CACHE })
         if (!current() || error) return false
         attachments.push({ path, name: file.name.slice(0, 200), type: file.type || '', size: file.size })
       }

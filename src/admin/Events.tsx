@@ -3,6 +3,7 @@ import { Bell, ChevronRight, ImagePlus, Newspaper, Pencil, Trash2 } from 'lucide
 import { Compose } from './News'
 import { useApp, isoDay, fmtDate, fmtTime, type Ev } from '../store'
 import { supabase } from '../lib/supabase'
+import { shrinkImage, UPLOAD_CACHE } from '../lib/files'
 import { notifyNow } from '../lib/push'
 import { downloadCsv } from '../lib/csv'
 import { Avatar } from '../People'
@@ -175,13 +176,14 @@ function EventForm({ ev, onClose }: { ev: Ev | null; onClose: () => void }) {
   const [err, setErr] = useState(''), [busy, setBusy] = useState(false), [personQuery, setPersonQuery] = useState('')
   // Bild der Schulung (28.10., Renée): erscheint in den Neuigkeiten auf der Startseite und im Kalender
   const [preview, setPreview] = useState<string | null>(ev?.image ?? null), [uploading, setUploading] = useState(false)
-  const photo = async (file?: File) => {
-    if (!file) return
+  const photo = async (raw?: File) => {
+    if (!raw) return
+    const file = await shrinkImage(raw)
     if (!file.type.startsWith('image/')) { setErr('Bitte ein Foto wählen.'); return }
     if (file.size > 25 * 1024 * 1024) { setErr('Das Foto ist grösser als 25 MB.'); return }
     setUploading(true); setErr('')
     const path = `events/${isoDay()}-${crypto.randomUUID().slice(0, 8)}.${(file.name.split('.').pop() || 'jpg').toLowerCase().replace(/[^a-z0-9]/g, '')}`
-    const { error } = await supabase!.storage.from('media').upload(path, file, { contentType: file.type })
+    const { error } = await supabase!.storage.from('media').upload(path, file, { contentType: file.type, cacheControl: UPLOAD_CACHE })
     setUploading(false)
     if (error) { setErr('Das Foto konnte nicht hochgeladen werden.'); return }
     setF(v => ({ ...v, image: path })); setPreview(URL.createObjectURL(file))

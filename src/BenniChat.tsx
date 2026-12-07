@@ -5,6 +5,7 @@ import { createContext, useContext, useEffect, useRef, useState, useSyncExternal
 import { AnimatePresence, motion } from 'motion/react'
 import { ArrowUp, ArrowUpRight, BookOpen, Check, ChevronDown, ChevronLeft, ExternalLink, FileSpreadsheet, FileText, Globe, Mail, MessagesSquare, Mic, Paperclip, Phone, Sparkles, Square, SquarePen, Trash2, X } from 'lucide-react'
 import { supabase, SUPABASE_URL, SUPABASE_ANON } from './lib/supabase'
+import { signedUrlRecord } from './lib/signedUrls'
 import { locale } from './lib/i18n'
 import { ContactLocked } from './ContactLock'
 import { useApp, isoDay, addDays } from './store'
@@ -763,9 +764,7 @@ function ActionPreviews({ paths }: { paths: string[] }) {
   const [open, setOpen] = useState<string | null>(null)
   useEffect(() => {
     let live = true
-    if (supabase) void supabase.storage.from('media').createSignedUrls(paths, 3600).then(({ data }) => {
-      if (live) setUrls(Object.fromEntries((data ?? []).filter(x => x.signedUrl && x.path).map(x => [x.path!, x.signedUrl as string])))
-    })
+    void signedUrlRecord(supabase, 'media', paths).then(urls => { if (live) setUrls(urls) })
     return () => { live = false }
   }, [paths.join('|')])
   return <>
